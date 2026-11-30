@@ -94,7 +94,7 @@
                     $directory => 'Find farmers and view service history from the sectors you can access.',
                     default => 'Monitor your office’s agricultural activities in one workspace.',
                 } }}</p></div>
-                @if ($canWrite ?? false)<button type="button" class="light" data-open="new-record">+ New record</button>
+                @if ($canCreate ?? false)<button type="button" class="light" data-open="new-record">+ New record</button>
                 @elseif (!$report && !$access && !$directory && !isset($sector))<a class="button light" href="{{ route('reports', $period) }}">View reports</a>@endif
             </section>
 
@@ -293,7 +293,7 @@
                     @endif
                     @if ($records->hasPages())<div class="pagination">{{ $records->links('pagination::simple-bootstrap-4') }}</div>@endif
                 </section>
-                @if ($canWrite)
+                @if ($canCreate)
                     <dialog id="new-record">
                         <h2>{{ $crop !== null && !$monthlyAccomplished ? 'New '.$cropLabels[$crop].' production record' : 'New '.strtolower($modules[$sector][0]).' record' }}</h2>
                         <form method="post" action="{{ route('records.store', $sector) }}" data-record class="stack">
@@ -302,6 +302,8 @@
                             <div class="dialog-actions"><button type="button" class="secondary" data-close>Cancel</button><button>Save record</button></div>
                         </form>
                     </dialog>
+                @endif
+                @if ($canWrite)
                     @foreach ($records as $entry)
                         <dialog id="record-{{ $entry->id }}">
                             <h2>{{ $crop !== null && !$monthlyAccomplished ? 'Edit '.$cropLabels[$crop].' production record' : 'Edit record' }}</h2>

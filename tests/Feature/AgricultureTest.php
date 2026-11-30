@@ -78,14 +78,21 @@ class AgricultureTest extends TestCase
         $this->get('/')->assertOk()->assertViewHas('summary.farmers', ['Total farmers (all time)' => 1]);
     }
 
-    public function test_rice_and_corn_staff_can_view_fertilizer_records(): void
+    public function test_rice_and_corn_staff_can_add_fertilizer_records(): void
     {
         foreach (['rice' => 'Rice Production', 'corn' => 'Corn Program'] as $sector => $label) {
             $this->actingAs(User::factory()->create(['sector' => $sector]))
                 ->get('/sector/'.$sector)->assertOk()
                 ->assertSeeTextInOrder([$label, 'Fertilizer / Abuno']);
-            $this->get('/sector/fertilizer')->assertOk()->assertDontSee('New record');
-            $this->postJson('/sector/fertilizer')->assertForbidden();
+            $this->get('/sector/fertilizer')->assertOk()->assertSee('New record')->assertDontSee('Edit record');
+            $this->get('/offline')->assertOk()->assertSee('data-draft-form="fertilizer"', false);
+            $submission = Str::uuid()->toString();
+            $this->postJson('/sector/fertilizer', [
+                'submission_id' => $submission, 'record_date' => '2026-11-26',
+                'name' => 'Example farmer', 'area' => 'North', 'type' => 'Compost', 'quantity' => 3, 'status' => 'Pending',
+            ])->assertOk();
+            $record = DB::table('agriculture_records')->where('submission_id', $submission)->first();
+            $this->patchJson('/sector/fertilizer/'.$record->id)->assertForbidden();
         }
     }
 

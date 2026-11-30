@@ -110,7 +110,7 @@ class AgricultureController extends Controller
         $modules = config('agriculture');
         $forms = [];
         foreach ($modules as $sector => [$label]) {
-            if (! $this->canWriteSector($user, $sector)) {
+            if (! $this->canCreateRecord($user, $sector)) {
                 continue;
             }
             $forms[$sector] = ['sector' => $sector, 'label' => $label];
@@ -244,13 +244,15 @@ class AgricultureController extends Controller
         }
         $records = $query->orderByDesc('record_date')->orderByDesc('id')->paginate(15)->withQueryString();
         $canWrite = $this->canWriteSector($request->user(), $sector);
+        $canCreate = $this->canCreateRecord($request->user(), $sector);
 
-        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'canWrite', 'year', 'quarter', 'previous', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals'));
+        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'canWrite', 'canCreate', 'year', 'quarter', 'previous', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals'));
     }
 
     public function store(Request $request, string $sector): JsonResponse|RedirectResponse
     {
-        $this->authorizeWrite($request, $sector);
+        abort_unless(isset(config('agriculture')[$sector]), 404);
+        abort_unless($this->canCreateRecord($request->user(), $sector), 403);
         $data = $this->validateRecord($request->all(), $sector, true);
         $this->records()->insertOrIgnore($this->recordValues($data, $request->user()->id, $sector, $data['submission_id']));
 
@@ -544,6 +546,12 @@ class AgricultureController extends Controller
     {
         abort_unless(isset(config('agriculture')[$sector]), 404);
         abort_unless($this->canWriteSector($request->user(), $sector), 403);
+    }
+
+    private function canCreateRecord(User $user, string $sector): bool
+    {
+        return $this->canWriteSector($user, $sector)
+            || ($sector === 'fertilizer' && in_array($user->sector, ['rice', 'corn'], true));
     }
 
     private function canWriteSector(User $user, string $sector): bool
