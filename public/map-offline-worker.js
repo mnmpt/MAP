@@ -79,13 +79,9 @@ self.addEventListener('fetch', event => {
     const generation = workspaceGeneration;
     event.respondWith((async () => {
         try {
-            const response = await fetch(request, {signal: AbortSignal.timeout(10000)});
-            if (response.status < 500) {
-                if (route === 'offline') await rememberWorkspace(response, generation).catch(() => {});
-                return response;
-            }
-            const cached = await caches.match(workspace, {cacheName});
-            return cached ?? response;
+            const response = await fetch(request);
+            if (route === 'offline') await rememberWorkspace(response, generation).catch(() => {});
+            return response;
         } catch {
             const cached = await caches.match(workspace, {cacheName});
             return cached ?? new Response('The offline workspace has not been prepared on this device. Reopen MAP when you have a connection.', {

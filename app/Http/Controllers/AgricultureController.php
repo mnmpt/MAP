@@ -174,6 +174,7 @@ class AgricultureController extends Controller
         $previous = $this->previousRice(array_intersect_key($visible, [$sector => true]), $year, $quarter);
         $search = $request->validate(['q' => 'nullable|string|max:160'])['q'] ?? '';
         $query = $this->records()->where('sector', $sector);
+        $format = $request->validate(['format' => ['nullable', 'in:xlsx']])['format'] ?? null;
         $livestockRegister = null;
         $poultryTotals = null;
         if ($sector === 'livestock') {
@@ -191,6 +192,7 @@ class AgricultureController extends Controller
             }
         }
         $tilapiaRegister = $sector === 'fisheries' && $request->query('register') === 'tilapia';
+        abort_if($format !== null && ! ($sector === 'corn' || $tilapiaRegister), 404);
         if ($tilapiaRegister) {
             $query->whereLike('details->species', 'Tilapia');
         }
@@ -231,6 +233,18 @@ class AgricultureController extends Controller
         if ($sector === 'corn') {
             $plantingTotals = $this->cornAreas((clone $query)->select('id', 'details')->lazyById()
                 ->map(fn (object $record) => json_decode($record->details, true)));
+            if ($format === 'xlsx') {
+                return $this->cornExcelReport(
+                    $plantingMonth,
+                    (clone $query)->orderByDesc('record_date')->orderByDesc('id')->get(['details']),
+                );
+            }
+        }
+        if ($tilapiaRegister && $format === 'xlsx') {
+            return $this->tilapiaExcelReport(
+                (clone $query)->orderByDesc('record_date')->orderByDesc('id')->get(['record_date', 'details']),
+                $this->canWriteSector($request->user(), $sector),
+            );
         }
         if ($livestockRegister === 'poultry-farms') {
             $poultryTotals = (clone $query)->select('id', 'details')->lazyById()->reduce(
@@ -442,9 +456,17 @@ class AgricultureController extends Controller
 
     private function farmerIdentity(string $sector, array $details): array
     {
-        $name = Str::squish(in_array($sector, ['livestock', 'vaccine', 'rice'], true)
-            ? ($details['farmer_name'] ?? '')
-            : ($details['name'] ?? ''));
+        $livestockName = Str::squish($details['farmer_name'] ?? '');
+        if ($livestockName === '') {
+            $livestockName = ($details['first_name'] ?? '').' '.($details['last_name'] ?? '');
+        }
+
+        $name = match ($sector) {
+            'livestock' => $livestockName,
+            'vaccine', 'rice' => $details['farmer_name'] ?? '',
+            default => $details['name'] ?? '',
+        };
+        $name = Str::squish($name);
 
         return [$name, Str::lower($name)];
     }
@@ -754,6 +776,266 @@ class AgricultureController extends Controller
     private function totalCornArea(array $totals): float
     {
         return round(array_sum(array_map('array_sum', $totals)), 4);
+    }
+
+    private function cornExcelReport(Carbon $plantingMonth, Collection $records): Response
+    {
+        $varieties = config('agriculture.corn')[4];
+        $totals = $this->cornAreas([]);
+        $totalYellow = 0.0;
+        $totalWhite = 0.0;
+        $sheetRows = [];
+        foreach ($records as $index => $record) {
+            $details = json_decode($record->details, true);
+            $row = [
+                $details['technician'] ?? '',
+                $details['area'] ?? '',
+                $index + 1,
+                $details['name'] ?? '',
+                $details['gender'] ?? '',
+                $details['association'] ?? '',
+            ];
+            $rowYellow = 0.0;
+            $rowWhite = 0.0;
+            foreach ($varieties as $key => $label) {
+                $yellow = (float) ($details[$key.'_yellow'] ?? 0);
+                $white = (float) ($details[$key.'_white'] ?? 0);
+                $varietyTotal = $yellow + $white;
+                $row[] = $yellow;
+                $row[] = $white;
+                $row[] = $varietyTotal;
+                $totals[$key]['yellow'] += $yellow;
+                $totals[$key]['white'] += $white;
+                $rowYellow += $yellow;
+                $rowWhite += $white;
+            }
+            $row[] = $rowYellow;
+            $row[] = $rowWhite;
+            $row[] = $rowYellow + $rowWhite;
+            $totalYellow += $rowYellow;
+            $totalWhite += $rowWhite;
+            $sheetRows[] = $row;
+        }
+
+        $footer = ['', '', '', 'TOTAL', '', ''];
+        foreach ($varieties as $key => $label) {
+            $footer[] = $totals[$key]['yellow'];
+            $footer[] = $totals[$key]['white'];
+            $footer[] = $totals[$key]['yellow'] + $totals[$key]['white'];
+        }
+        $footer[] = $totalYellow;
+        $footer[] = $totalWhite;
+        $footer[] = $totalYellow + $totalWhite;
+
+        $columnName = static function (int $index): string {
+            $name = '';
+            while ($index > 0) {
+                $index--;
+                $name = chr(65 + ($index % 26)).$name;
+                $index = intdiv($index, 26);
+            }
+
+            return $name;
+        };
+        $cell = static function (string $reference, mixed $value, int $style = 0): string {
+            $styleAttribute = $style > 0 ? ' s="'.$style.'"' : '';
+            if (is_int($value) || is_float($value)) {
+                return '<c r="'.$reference.'"'.$styleAttribute.'><v>'.$value.'</v></c>';
+            }
+
+            $text = htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+
+            return '<c r="'.$reference.'" t="inlineStr"'.$styleAttribute.'><is><t xml:space="preserve">'.$text.'</t></is></c>';
+        };
+        $worksheetRows = [];
+        $addRow = static function (int $rowNumber, array $values, int $style, bool $numeric = false) use (&$worksheetRows, $columnName, $cell): void {
+            $cells = '';
+            foreach ($values as $index => $value) {
+                $cellStyle = $numeric && $index >= 6 ? $style : ($numeric ? 4 : $style);
+                $cells .= $cell($columnName($index + 1).$rowNumber, $value, $cellStyle);
+            }
+            $worksheetRows[] = '<row r="'.$rowNumber.'">'.$cells.'</row>';
+        };
+        $addRow(1, ['CORN PROGRAM'], 1);
+        $addRow(2, ['MONTHLY PLANTING ACCOMPLISHMENT (in hectares)'], 2);
+        $addRow(3, ['For the month of:', $plantingMonth->format('F Y')], 2);
+        $addRow(5, ['PROVINCE:', 'Davao del Sur'], 2);
+        $addRow(6, ['MUNICIPALITY:', 'SULOP'], 2);
+        $addRow(8, ['AT/s', 'Barangay/s', 'Number', 'Farmers', 'Gender', 'Association', strtoupper($plantingMonth->format('F Y'))], 3);
+        $groupLabels = array_fill(0, 24, '');
+        foreach ([...array_values($varieties), 'TOTAL'] as $index => $variety) {
+            $groupLabels[6 + ($index * 3)] = strtoupper($variety);
+        }
+        $addRow(9, $groupLabels, 3);
+        $subheadings = ['', '', '', '', '', ''];
+        foreach ([...array_values($varieties), 'Total'] as $variety) {
+            array_push($subheadings, 'Yellow', 'White', 'Total');
+        }
+        $addRow(10, $subheadings, 3);
+        $rowNumber = 11;
+        foreach ($sheetRows as $row) {
+            $addRow($rowNumber++, $row, 5, true);
+        }
+        $addRow($rowNumber, $footer, 7, true);
+
+        $merges = ['A1:X1', 'A2:X2', 'B5:X5', 'B6:X6', 'G8:X8'];
+        foreach (range(1, 6) as $column) {
+            $letter = $columnName($column);
+            $merges[] = $letter.'9:'.$letter.'10';
+        }
+        foreach (range(0, count($varieties)) as $index) {
+            $start = $columnName(7 + $index * 3);
+            $end = $columnName(9 + $index * 3);
+            $merges[] = $start.'9:'.$end.'9';
+        }
+        $mergeXml = implode('', array_map(static fn (string $range): string => '<mergeCell ref="'.$range.'"/>', $merges));
+        $widths = [24, 18, 10, 26, 13, 20];
+        for ($column = 7; $column <= 24; $column++) {
+            $widths[] = 12;
+        }
+        $columnXml = '';
+        foreach ($widths as $index => $width) {
+            $columnXml .= '<col min="'.($index + 1).'" max="'.($index + 1).'" width="'.$width.'" customWidth="1"/>';
+        }
+        $worksheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            .'<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+            .'<sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="10" topLeftCell="A11" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            .'<cols>'.$columnXml.'</cols><sheetData>'.implode('', $worksheetRows).'</sheetData>'
+            .'<mergeCells count="'.count($merges).'">'.$mergeXml.'</mergeCells>'
+            .'<pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>'
+            .'<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/></worksheet>';
+
+        $filename = 'corn-monthly-planting-accomplishment-'.$plantingMonth->format('Y-m').'.xlsx';
+
+        return $this->excelWorkbook($worksheet, 'Corn Accomplishment', $filename);
+    }
+
+    private function tilapiaExcelReport(Collection $records, bool $canWrite): Response
+    {
+        $columns = ['Date', 'Name'];
+        if ($canWrite) {
+            array_push($columns, 'Gender (M)', 'Gender (F)', 'Date of Birth', 'Age');
+        }
+        $columns[] = 'Address (Barangay)';
+        array_push($columns, 'Dispersal', 'Sold');
+        if ($canWrite) {
+            array_push($columns, 'IPs', '4Ps', 'PWD', 'OSY', 'Elderly');
+        }
+        array_push($columns, 'Area (sq. m.)', 'No. of Pcs. Received');
+        if ($canWrite) {
+            $columns[] = 'Signature';
+        }
+
+        $columnName = static function (int $index): string {
+            $name = '';
+            while ($index > 0) {
+                $index--;
+                $name = chr(65 + ($index % 26)).$name;
+                $index = intdiv($index, 26);
+            }
+
+            return $name;
+        };
+        $cell = static function (string $reference, mixed $value, int $style = 0): string {
+            $styleAttribute = $style > 0 ? ' s="'.$style.'"' : '';
+            if (is_int($value) || is_float($value)) {
+                return '<c r="'.$reference.'"'.$styleAttribute.'><v>'.$value.'</v></c>';
+            }
+
+            $text = htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+
+            return '<c r="'.$reference.'" t="inlineStr"'.$styleAttribute.'><is><t xml:space="preserve">'.$text.'</t></is></c>';
+        };
+        $worksheetRows = [];
+        $addRow = static function (int $rowNumber, array $values, int $style) use (&$worksheetRows, $columnName, $cell): void {
+            $cells = '';
+            foreach ($values as $index => $value) {
+                $cellStyle = is_int($value) || is_float($value) ? 5 : $style;
+                $cells .= $cell($columnName($index + 1).$rowNumber, $value, $cellStyle);
+            }
+            $worksheetRows[] = '<row r="'.$rowNumber.'">'.$cells.'</row>';
+        };
+        $lastColumn = $columnName(count($columns));
+        $addRow(1, ['Department of Agriculture Bureau of Fisheries and Aquatic Resources'], 1);
+        $addRow(2, ['PROVINCIAL TILAPIA NURSERY AND HATCHERY'], 2);
+        $addRow(3, ['Bansalan, Davao del Sur'], 2);
+        $addRow(5, ['TILAPIA FINGERLINGS DISPERSAL AND SOLD'], 1);
+        $addRow(7, $columns, 3);
+
+        $rowNumber = 8;
+        foreach ($records as $record) {
+            $details = json_decode($record->details, true);
+            $row = [$record->record_date, $details['name'] ?? ''];
+            if ($canWrite) {
+                $gender = $details['gender'] ?? '';
+                $birthDate = $details['birth_date'] ?? null;
+                $age = $birthDate === null ? '' : Carbon::parse($birthDate)->diff(Carbon::parse($record->record_date))->y;
+                array_push(
+                    $row,
+                    $gender === 'M' ? 'M' : '',
+                    $gender === 'F' ? 'F' : '',
+                    $birthDate === null ? '' : Carbon::parse($birthDate)->format('m/d/Y'),
+                    $age,
+                );
+            }
+            $row[] = $details['area'] ?? '';
+            $transaction = $details['transaction'] ?? null;
+            array_push($row, $transaction === 'Dispersal' ? 'Yes' : '', $transaction === 'Sold' ? 'Yes' : '');
+            if ($canWrite) {
+                foreach (['ips', 'four_ps', 'pwd', 'osy', 'elderly'] as $flag) {
+                    $row[] = $details[$flag] ?? '';
+                }
+            }
+            $row[] = (float) ($details['hectares'] ?? 0) * 10000;
+            $row[] = (int) ($details['quantity'] ?? 0);
+            if ($canWrite) {
+                $row[] = $details['signature'] ?? '';
+            }
+            $addRow($rowNumber++, $row, 4);
+        }
+        $preparedByRow = $rowNumber + 1;
+        $addRow($preparedByRow, ['Prepared by:'], 2);
+
+        $merges = ['A1:'.$lastColumn.'1', 'A2:'.$lastColumn.'2', 'A3:'.$lastColumn.'3', 'A5:'.$lastColumn.'5', 'A'.$preparedByRow.':D'.$preparedByRow];
+        $mergeXml = implode('', array_map(static fn (string $range): string => '<mergeCell ref="'.$range.'"/>', $merges));
+        $widths = $canWrite
+            ? [14, 26, 10, 10, 16, 8, 20, 12, 10, 8, 8, 8, 8, 11, 14, 17, 22]
+            : [14, 26, 20, 12, 10, 14, 17];
+        $columnXml = '';
+        foreach ($widths as $index => $width) {
+            $columnXml .= '<col min="'.($index + 1).'" max="'.($index + 1).'" width="'.$width.'" customWidth="1"/>';
+        }
+        $worksheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            .'<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+            .'<sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="7" topLeftCell="A8" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            .'<cols>'.$columnXml.'</cols><sheetData>'.implode('', $worksheetRows).'</sheetData>'
+            .'<mergeCells count="'.count($merges).'">'.$mergeXml.'</mergeCells>'
+            .'<pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>'
+            .'<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/></worksheet>';
+
+        return $this->excelWorkbook($worksheet, 'Tilapia Dispersal', 'tilapia-dispersal-and-sold.xlsx');
+    }
+
+    private function excelWorkbook(string $worksheet, string $sheetName, string $filename): Response
+    {
+        $file = tempnam(sys_get_temp_dir(), 'agriculture-report-');
+        abort_if($file === false, 500);
+        $zip = new ZipArchive;
+        abort_unless($zip->open($file, ZipArchive::OVERWRITE) === true, 500);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'.$sheetName.'" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+        $zip->addFromString('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.##"/></numFmts><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEE8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF555555"/></left><right style="thin"><color rgb="FF555555"/></right><top style="thin"><color rgb="FF555555"/></top><bottom style="thin"><color rgb="FF555555"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="164" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', $worksheet);
+        $zip->close();
+
+        return response()->download($file, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'no-store',
+        ])->deleteFileAfterSend();
     }
 
     private function reportLines(string $title, array $summary, ?float $previous): array

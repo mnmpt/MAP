@@ -250,6 +250,13 @@ dialog { max-height: calc(100dvh - 1.5rem); overflow-y: auto; }
 .chart-bars-monthly .chart-bar-label { grid-row: 3; color: var(--muted); }
 .chart-bars-monthly .chart-bar-track { grid-row: 2; height: 100%; width: 65%; display: flex; align-items: flex-end; }
 .chart-bars-monthly .chart-bar-track > span { height: var(--bar-size); width: 100%; }
+.rice-line-scroll { margin: .6rem 0 .25rem; }
+.rice-line-chart { display: block; width: 100%; min-width: 34rem; height: auto; overflow: visible; }
+.rice-line-axis { stroke: var(--line); stroke-width: 1.5; }
+.rice-line-path { fill: none; stroke: var(--green); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.rice-line-point { fill: var(--surface); stroke: var(--green); stroke-width: 3; }
+.rice-line-month { fill: var(--muted); font-size: 12px; }
+.rice-line-value { fill: var(--ink); font-size: 10px; font-variant-numeric: tabular-nums; }
 .chart-donut {
     width: 6.5rem;
     aspect-ratio: 1;
