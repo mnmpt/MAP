@@ -24,6 +24,37 @@
                         <span class="sr-only">{{ $collectedShare }} percent collected</span>
                     @endif
                 @endif
+                @if ($key === 'rice')
+                    @php
+                        $plotWidth = 720;
+                        $plotHeight = 230;
+                        $plotTop = 24;
+                        $plotBottom = 170;
+                        $riceMaximum = (float) max([0, ...array_values($chart['values'])]);
+                        $ricePoints = collect($chart['values'])->values()->map(function ($value, $index) use ($chart, $plotWidth, $plotTop, $plotBottom, $riceMaximum) {
+                            $count = count($chart['values']);
+                            $x = $count > 1 ? 34 + ($index * ($plotWidth - 68) / ($count - 1)) : $plotWidth / 2;
+                            $y = $plotBottom - (($value ?? 0) / max($riceMaximum, 1)) * ($plotBottom - $plotTop);
+
+                            return ['x' => $x, 'y' => $y, 'label' => array_keys($chart['values'])[$index], 'value' => $value];
+                        });
+                        $riceLine = $ricePoints->map(fn (array $point) => $point['x'].','.$point['y'])->implode(' ');
+                    @endphp
+                    <div class="chart-scroll rice-line-scroll" tabindex="0" role="region" aria-label="{{ $chart['title'] }} line graph">
+                        <svg class="rice-line-chart" viewBox="0 0 {{ $plotWidth }} {{ $plotHeight }}" role="img" aria-labelledby="rice-line-title rice-line-description">
+                            <title id="rice-line-title">Rice harvest by month</title>
+                            <desc id="rice-line-description">Monthly rice harvest quantities in kilograms for {{ $reportTitle }}.</desc>
+                            <line x1="28" y1="{{ $plotBottom }}" x2="{{ $plotWidth - 16 }}" y2="{{ $plotBottom }}" class="rice-line-axis" />
+                            <polyline points="{{ $riceLine }}" class="rice-line-path" />
+                            @foreach ($ricePoints as $point)
+                                <circle cx="{{ $point['x'] }}" cy="{{ $point['y'] }}" r="4" class="rice-line-point" />
+                                <text x="{{ $point['x'] }}" y="{{ $plotBottom + 24 }}" text-anchor="middle" class="rice-line-month">{{ $point['label'] }}</text>
+                                <text x="{{ $point['x'] }}" y="{{ max($plotTop - 6, $point['y'] - 10) }}" text-anchor="middle" class="rice-line-value">{{ $point['value'] === null ? '—' : rtrim(rtrim(number_format($point['value'], 2), '0'), '.') }}</text>
+                            @endforeach
+                        </svg>
+                    </div>
+                    <small>Harvest (kg)</small>
+                @else
                 <div @class(['chart-scroll' => $monthly]) @if ($monthly) tabindex="0" role="region" aria-label="{{ $chart['title'] }} chart" @endif>
                     <ol @class(['chart-bars', 'chart-bars-monthly' => $monthly])>
                         @foreach ($chart['values'] as $label => $value)
@@ -39,6 +70,7 @@
                     </ol>
                 </div>
                 @if ($monthly)<small>{{ $chart['unit'] }} @if ($key === 'livestock') · A dash means no animals were loaded that month. @endif</small>@endif
+                @endif
             @endif
         </section>
     @endforeach

@@ -193,6 +193,11 @@
                     @else
                         <h2>{{ $modules[$sector][0] }} Records</h2>
                     @endif
+                    @if ($sector === 'corn')
+                        <a class="button secondary" href="{{ route('sector', ['sector' => 'corn', 'month' => $plantingMonth->format('Y-m'), 'q' => $search, 'format' => 'xlsx']) }}">Download Excel</a>
+                    @elseif ($tilapiaRegister)
+                        <a class="button secondary" href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia', 'q' => $search, 'format' => 'xlsx']) }}">Download Excel</a>
+                    @endif
                     <form class="filters" method="get">
                         @if ($tilapiaRegister)<input type="hidden" name="register" value="tilapia">@endif
                         @if ($sector === 'farmers')<input type="hidden" name="profiles" value="1">@endif
