@@ -18,12 +18,6 @@ self.addEventListener('activate', event => {
     ]));
 });
 
-async function clearWorkspace() {
-    workspaceGeneration++;
-    const cache = await caches.open(cacheName);
-    await cache.delete(workspace);
-}
-
 async function rememberWorkspace(response, generation) {
     if (!response.ok || !response.headers.has('X-MAP-Offline-Workspace')) return false;
     const cache = await caches.open(cacheName);
@@ -47,10 +41,6 @@ self.addEventListener('fetch', event => {
     if (!request.url.startsWith(scope)) return;
     const url = new URL(request.url);
     const route = url.pathname.slice(new URL(scope).pathname.length);
-    if (request.method === 'POST' && route === 'logout') {
-        event.respondWith(clearWorkspace().catch(() => {}).then(() => fetch(request)));
-        return;
-    }
     if (request.method !== 'GET') return;
 
     if (assets.includes(request.url)) {
@@ -69,9 +59,19 @@ self.addEventListener('fetch', event => {
 
     if (request.mode !== 'navigate') return;
     if (route === 'login' || route === 'register') {
-        event.respondWith(fetch(request).then(async response => {
-            if (response.ok && !response.redirected) await clearWorkspace().catch(() => {});
-            return response;
+        event.respondWith(fetch(request).catch(async () => {
+            if (route === 'login') {
+                const cache = await caches.open(cacheName);
+                return await cache.match(workspace) ?? new Response('Offline sign-in is not available on this device yet. Open MAP while connected first.', {
+                    status: 503,
+                    headers: {'Content-Type': 'text/plain; charset=utf-8'},
+                });
+            }
+
+            return new Response('Registration requires an internet connection.', {
+                status: 503,
+                headers: {'Content-Type': 'text/plain; charset=utf-8'},
+            });
         }));
         return;
     }

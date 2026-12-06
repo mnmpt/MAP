@@ -23,6 +23,7 @@ dialog{width:min(94vw,34rem);max-height:90vh;border:1px solid var(--line);border
 .sidebar nav .subnav { margin-inline-start: 1.25rem; font-size: .87rem; }
 .crop-income { padding: .57rem .7rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface-raised); color: var(--green); font-variant-numeric: tabular-nums; }
 .offline-workspace { max-width: 68rem; }
+.offline-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .offline-form-list { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: .8rem; }
 .sidebar[hidden], .sidebar-toggle[hidden] { display: none; }
 .sidebar {

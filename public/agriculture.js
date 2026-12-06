@@ -1,25 +1,152 @@
 
-const prefix = 'agrioffice-record:' + document.body.dataset.user + ':';
+const userId = String(document.body.dataset.user);
+const prefix = 'agrioffice-record:' + userId + ':';
 const syncLabel = document.querySelector('[data-sync-label]');
 const items = document.querySelector('[data-sync-items]');
 const toast = document.querySelector('.toast');
 const offlineWorkspace = document.body.hasAttribute('data-offline-workspace');
+const localDataChannel = 'BroadcastChannel' in window ? new BroadcastChannel('map-local-data') : null;
 let busy = false;
 let toastTimer;
+let legacyMigration;
 
-function queued() {
-    try {
-        return Object.keys(localStorage).filter(key => key.startsWith(prefix)).flatMap(key => {
-            try {
-                const entry = JSON.parse(localStorage.getItem(key));
-                return entry?.fields && entry.url ? [[key, entry]] : [];
-            } catch {
-                return [];
-            }
-        });
-    } catch {
-        return [];
+const localDatabase = new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) {
+        reject(new Error('This browser does not support offline storage.'));
+        return;
     }
+    const request = indexedDB.open('map-agriculture-offline', 1);
+    request.onupgradeneeded = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains('entries')) database.createObjectStore('entries', {keyPath: 'key'});
+        if (!database.objectStoreNames.contains('settings')) database.createObjectStore('settings', {keyPath: 'key'});
+    };
+    request.onsuccess = () => {
+        request.result.onversionchange = () => request.result.close();
+        resolve(request.result);
+    };
+    request.onerror = () => reject(request.error || new Error('Could not open offline storage.'));
+});
+
+async function databaseRequest(storeName, mode, operation) {
+    const database = await localDatabase;
+    return new Promise((resolve, reject) => {
+        const transaction = database.transaction(storeName, mode);
+        const request = operation(transaction.objectStore(storeName));
+        let result;
+        request.onsuccess = () => { result = request.result; };
+        request.onerror = () => reject(request.error || new Error('Offline storage request failed.'));
+        transaction.oncomplete = () => resolve(result);
+        transaction.onabort = () => reject(transaction.error || new Error('Offline storage transaction failed.'));
+        transaction.onerror = () => reject(transaction.error || new Error('Offline storage transaction failed.'));
+    });
+}
+
+async function writeRows(storeName, rows) {
+    if (!rows.length) return;
+    const database = await localDatabase;
+    await new Promise((resolve, reject) => {
+        const transaction = database.transaction(storeName, 'readwrite');
+        const store = transaction.objectStore(storeName);
+        rows.forEach(row => store.put(row));
+        transaction.oncomplete = resolve;
+        transaction.onabort = () => reject(transaction.error || new Error('Offline storage migration failed.'));
+        transaction.onerror = () => reject(transaction.error || new Error('Offline storage migration failed.'));
+    });
+}
+
+async function migrateLegacyStorage() {
+    if (!legacyMigration) {
+        legacyMigration = (async () => {
+            const marker = await databaseRequest('settings', 'readonly', store => store.get('legacy-storage-migrated-v1'));
+            if (marker?.value) return;
+
+            const entryRows = [];
+            const settingRows = [];
+            const keysToRemove = [];
+            let storageReadable = true;
+            try {
+                for (const key of Object.keys(localStorage)) {
+                    const value = localStorage.getItem(key);
+                    if (value === null) continue;
+                    if (key.startsWith('agrioffice-record:')) {
+                        const [, legacyUserId] = key.split(':');
+                        try {
+                            const entry = JSON.parse(value);
+                            if (legacyUserId && entry?.fields && entry.url) {
+                                entryRows.push({key, userId: legacyUserId, entry});
+                                keysToRemove.push(key);
+                            }
+                        } catch {
+                            // Leave malformed legacy data in place for recovery.
+                        }
+                    } else if (key.startsWith('map-offline-passcode:')) {
+                        try {
+                            const setting = JSON.parse(value);
+                            if (setting?.salt && setting?.verifier) {
+                                settingRows.push({key, value: setting});
+                                keysToRemove.push(key);
+                            }
+                        } catch {
+                            // Leave malformed legacy data in place for recovery.
+                        }
+                    }
+                }
+            } catch {
+                storageReadable = false;
+            }
+
+            await writeRows('entries', entryRows);
+            await writeRows('settings', storageReadable
+                ? [...settingRows, {key: 'legacy-storage-migrated-v1', value: true}]
+                : settingRows);
+            keysToRemove.forEach(key => {
+                try { localStorage.removeItem(key); } catch { /* IndexedDB now has the saved copy. */ }
+            });
+        })();
+    }
+
+    return legacyMigration;
+}
+
+async function getLocalSetting(key) {
+    await migrateLegacyStorage();
+    const row = await databaseRequest('settings', 'readonly', store => store.get(key));
+
+    return row?.value;
+}
+
+async function setLocalSetting(key, value) {
+    await migrateLegacyStorage();
+    await databaseRequest('settings', 'readwrite', store => store.put({key, value}));
+    localDataChannel?.postMessage({type: 'updated'});
+}
+
+async function putQueuedEntry(key, entry) {
+    await migrateLegacyStorage();
+    await databaseRequest('entries', 'readwrite', store => store.put({key, userId, entry}));
+    localDataChannel?.postMessage({type: 'updated'});
+}
+
+async function getQueuedEntry(key) {
+    await migrateLegacyStorage();
+    const row = await databaseRequest('entries', 'readonly', store => store.get(key));
+
+    return row?.userId === userId ? row.entry : null;
+}
+
+async function removeQueuedEntry(key) {
+    await migrateLegacyStorage();
+    await databaseRequest('entries', 'readwrite', store => store.delete(key));
+    localDataChannel?.postMessage({type: 'updated'});
+}
+
+async function queued() {
+    await migrateLegacyStorage();
+    const rows = await databaseRequest('entries', 'readonly', store => store.getAll());
+
+    return rows.filter(row => row.userId === userId && row.entry?.fields && row.entry.url)
+        .map(row => [row.key, row.entry]);
 }
 
 function notify(message) {
@@ -29,8 +156,15 @@ function notify(message) {
     toastTimer = setTimeout(() => { toast.hidden = true; }, 6500);
 }
 
-function showState() {
-    const entries = queued();
+async function showState() {
+    let entries;
+    try {
+        entries = await queued();
+    } catch {
+        syncLabel.textContent = 'Offline storage unavailable';
+        items.textContent = 'This browser could not open the offline record store.';
+        return;
+    }
     for (const [, entry] of entries) {
         const recordId = entry.fields._method === 'DELETE' ? entry.fields.record_id : null;
         if (recordId && /^\d+$/.test(String(recordId))) {
@@ -78,10 +212,14 @@ function showState() {
         remove.className = 'secondary';
         remove.textContent = 'Discard';
         remove.disabled = busy || editing.has(key);
-        remove.addEventListener('click', () => {
+        remove.addEventListener('click', async () => {
             if (confirm('Discard this unsynced entry?')) {
-                localStorage.removeItem(key);
-                showState();
+                try {
+                    await removeQueuedEntry(key);
+                    await showState();
+                } catch {
+                    notify('This device could not remove the saved draft.');
+                }
             }
         });
         if (!editForm) row.append(description);
@@ -95,6 +233,150 @@ async function currentSession() {
     if (!result.ok || result.redirected) return null;
     const session = await result.json();
     return String(session.user) === document.body.dataset.user ? session : null;
+}
+
+function offlinePasscodeKey(userId) {
+    return 'map-offline-passcode:' + userId;
+}
+
+function offlineLockKey(userId) {
+    return 'map-offline-locked:' + userId;
+}
+
+function bytesToHex(bytes) {
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+    return new Uint8Array(hex.match(/.{2}/g).map(byte => Number.parseInt(byte, 16)));
+}
+
+async function deriveOfflineVerifier(passcode, salt) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(passcode), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({
+        name: 'PBKDF2', salt: hexToBytes(salt), iterations: 310000, hash: 'SHA-256',
+    }, key, 256);
+
+    return bytesToHex(new Uint8Array(bits));
+}
+
+function sameVerifier(left, right) {
+    if (typeof left !== 'string' || typeof right !== 'string' || left.length !== right.length) return false;
+    let difference = 0;
+    for (let index = 0; index < left.length; index++) difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
+    return difference === 0;
+}
+
+async function initializeOfflineAccess() {
+    const lock = document.querySelector('[data-offline-lock]');
+    if (!lock) return;
+
+    const userId = document.body.dataset.user;
+    const content = document.querySelector('[data-offline-content]');
+    const setupPanel = document.querySelector('[data-offline-setup]');
+    const unlockForm = document.querySelector('[data-offline-unlock]');
+    const setupForm = document.querySelector('[data-offline-passcode-form]');
+    const logoutButton = document.querySelector('[data-offline-logout]');
+    const message = document.querySelector('[data-offline-lock-message]');
+    const showLockMessage = value => {
+        message.textContent = value;
+        message.hidden = false;
+    };
+
+    const savedPasscode = await getLocalSetting(offlinePasscodeKey(userId)).catch(() => null);
+    logoutButton.hidden = !savedPasscode?.salt || !savedPasscode?.verifier;
+    logoutButton.addEventListener('click', async () => {
+        try {
+            await setLocalSetting(offlineLockKey(userId), true);
+        } catch {
+            notify('Could not save the offline logout on this device.');
+            return;
+        }
+        lock.hidden = false;
+        content.hidden = true;
+        setupPanel.hidden = true;
+        unlockForm.hidden = false;
+        unlockForm.reset();
+        message.textContent = 'You are logged out on this device. Enter your offline passcode to sign in again.';
+        message.hidden = false;
+    });
+
+    const [onlineSession, isLocked] = await Promise.all([
+        navigator.onLine ? currentSession().catch(() => null) : null,
+        getLocalSetting(offlineLockKey(userId)).catch(() => false),
+    ]);
+    if (onlineSession && !isLocked) {
+        lock.hidden = true;
+        content.hidden = false;
+        setupPanel.hidden = false;
+    } else {
+        lock.hidden = false;
+        content.hidden = true;
+        setupPanel.hidden = true;
+        if (!window.crypto?.subtle) {
+            unlockForm.hidden = true;
+            showLockMessage('Offline sign-in requires this workspace to be opened over HTTPS.');
+            return;
+        }
+        try {
+            const savedPasscode = await getLocalSetting(offlinePasscodeKey(userId));
+            unlockForm.hidden = !savedPasscode?.salt || !savedPasscode?.verifier;
+            if (unlockForm.hidden) {
+                showLockMessage('Open the offline workspace while signed in and connected, then set an offline passcode first.');
+            } else {
+                message.hidden = true;
+            }
+        } catch {
+            unlockForm.hidden = true;
+            showLockMessage('This device could not read its saved offline sign-in.');
+        }
+    }
+
+    unlockForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = unlockForm.querySelector('button[type=submit], button:not([type])');
+        button.disabled = true;
+        try {
+            const savedPasscode = await getLocalSetting(offlinePasscodeKey(userId));
+            const verifier = await deriveOfflineVerifier(unlockForm.elements.passcode.value, savedPasscode.salt);
+            if (!sameVerifier(verifier, savedPasscode.verifier)) {
+                throw new Error('That offline passcode is not correct.');
+            }
+            await setLocalSetting(offlineLockKey(userId), false);
+            lock.hidden = true;
+            content.hidden = false;
+            unlockForm.reset();
+            showState();
+        } catch (error) {
+            showLockMessage(error.message || 'Could not unlock the offline workspace.');
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    setupForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = setupForm.querySelector('button[type=submit], button:not([type])');
+        button.disabled = true;
+        try {
+            const current = await currentSession();
+            if (!current) throw new Error('Reconnect and sign in again before setting an offline passcode.');
+            const passcode = setupForm.elements.passcode.value;
+            if (passcode !== setupForm.elements.passcode_confirmation.value) {
+                throw new Error('The offline passcodes do not match.');
+            }
+            const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+            const verifier = await deriveOfflineVerifier(passcode, salt);
+            await setLocalSetting(offlinePasscodeKey(userId), {salt, verifier});
+            logoutButton.hidden = false;
+            setupForm.reset();
+            notify('Offline passcode saved on this device.');
+        } catch (error) {
+            notify(error.message || 'Could not save the offline passcode on this device.');
+        } finally {
+            button.disabled = false;
+        }
+    });
 }
 
 async function send(entry, token) {
@@ -111,9 +393,21 @@ async function send(entry, token) {
 }
 
 async function sync() {
-    if (busy || !navigator.onLine || !queued().some(([, entry]) => !entry.error)) return;
+    if (busy || !navigator.onLine) return;
     busy = true;
-    showState();
+    let entries;
+    try {
+        entries = await queued();
+    } catch {
+        busy = false;
+        notify('This device could not open its offline record store.');
+        return;
+    }
+    if (!entries.some(([, entry]) => !entry.error)) {
+        busy = false;
+        return;
+    }
+    await showState();
     let saved = 0;
     try {
         const session = await currentSession();
@@ -121,15 +415,15 @@ async function sync() {
             notify('Sign in to the same account to sync your entries.');
             return;
         }
-        for (const [key, entry] of queued()) {
-            if (entry.error || !localStorage.getItem(key) || Array.from(document.querySelectorAll('form[data-editing-draft]'))
+        for (const [key, entry] of entries) {
+            if (entry.error || !(await getQueuedEntry(key)) || Array.from(document.querySelectorAll('form[data-editing-draft]'))
                 .some(form => form.dataset.editingDraft === key)) continue;
             const result = await send(entry, session.token);
             if (!result.error) {
-                localStorage.removeItem(key);
+                await removeQueuedEntry(key);
                 saved++;
             } else if ([403, 404, 409, 422].includes(result.status)) {
-                localStorage.setItem(key, JSON.stringify({...entry, error: result.error}));
+                await putQueuedEntry(key, {...entry, error: result.error});
             } else {
                 notify(result.error);
                 break;
@@ -139,7 +433,7 @@ async function sync() {
         notify('The office server could not be reached. Entries are still queued.');
     } finally {
         busy = false;
-        showState();
+        await showState();
         if (saved) notify(saved + (saved === 1 ? ' entry synced. Reload to refresh the records.' : ' entries synced. Reload to refresh the records.'));
     }
 }
@@ -297,7 +591,7 @@ document.querySelectorAll('[data-record]').forEach(form => {
                     }
                 }
             }
-            localStorage.setItem(queueKey, JSON.stringify(entry));
+            await putQueuedEntry(queueKey, entry);
             if (fields.submission_id) {
                 form.reset();
                 form.elements.submission_id.value = crypto.randomUUID();
@@ -324,7 +618,7 @@ document.querySelectorAll('[data-record]').forEach(form => {
 
 window.addEventListener('online', () => { showState(); sync(); });
 window.addEventListener('offline', showState);
-window.addEventListener('storage', showState);
+localDataChannel?.addEventListener('message', () => showState());
 showState();
 sync();
 setInterval(sync, 30000);
@@ -335,8 +629,11 @@ if (offlineStatus && 'serviceWorker' in navigator && window.isSecureContext) {
         .then(() => navigator.serviceWorker.ready)
         .then(registration => {
             const channel = new MessageChannel();
-            channel.port1.onmessage = ({data}) => {
-                offlineStatus.textContent = data.ready ? 'Ready to use offline.' : 'Could not prepare the offline workspace.';
+            channel.port1.onmessage = async ({data}) => {
+                const hasPasscode = await getLocalSetting(offlinePasscodeKey(document.body.dataset.user)).catch(() => null);
+                offlineStatus.textContent = data.ready
+                    ? (hasPasscode ? 'Ready to use offline.' : 'Set an offline passcode in the offline workspace first.')
+                    : 'Could not prepare the offline workspace.';
                 channel.port1.close();
             };
             registration.active.postMessage({type: 'prepare-workspace', user: document.body.dataset.user}, [channel.port2]);
@@ -345,3 +642,5 @@ if (offlineStatus && 'serviceWorker' in navigator && window.isSecureContext) {
 } else if (offlineStatus) {
     offlineStatus.textContent = 'Offline reopening requires HTTPS or localhost.';
 }
+
+initializeOfflineAccess();
