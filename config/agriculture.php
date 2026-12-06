@@ -15,7 +15,7 @@ foreach ($cornVarieties as $key => $label) {
 }
 
 return [
-    'livestock' => ['Poultry & Livestock', '🐓', 'Track loading, unloading, harvests and mortality by batch.', [
+    'livestock' => ['Poultry & Livestock', '🐄', 'Track loading, unloading, harvests and mortality by batch.', [
         'name' => ['Batch / farm name', 'required|string|max:160'],
         'farmer_name' => ['Farmer name', 'nullable|string|max:160|required_with:area'],
         'area' => ['Farmer barangay', 'nullable|string|max:100|required_with:farmer_name'],
@@ -24,6 +24,7 @@ return [
         'unloaded_at' => ['Unloading / harvest time', 'nullable|date_format:Y-m-d\TH:i|after_or_equal:record_date'],
         'harvested' => ['Animals unloaded / harvested', 'nullable|integer|min:0|lte:loaded'],
         'deaths' => ['Mortality count', 'required|integer|min:0|lte:loaded'],
+        'cause_of_death' => ['Cause of death', 'nullable|string|max:200'],
     ], [
         'routine-services' => ['Routine Services Monitoring Report', [
             'area' => ['Barangay', 'required|string|max:100'],
@@ -75,10 +76,10 @@ return [
         ]],
     ]],
     'vaccine' => ['Pet Vaccination', '🐾', 'Manually record vaccinations and track doses administered.', [
-        'name' => ['Owner / pet name', 'required|string|max:160'],
-        'farmer_name' => ['Farmer name (if applicable)', 'nullable|string|max:160'],
+        'name' => ['Pet owner', 'required|string|max:160'],
+        'contact' => ['Pet owner contact number', 'nullable|string|max:40'],
         'species' => ['Animal type', 'required|string|max:100'],
-        'vaccine' => ['Vaccine', 'required|string|max:100'],
+        'vaccine' => ['Vaccination type', 'required|string|max:100'],
         'quantity' => ['Doses administered', 'required|integer|min:1|max:100000000'],
         'area' => ['Barangay', 'required|string|max:100'],
     ]],
@@ -97,15 +98,18 @@ return [
         'pwd' => ['PWD', 'nullable|in:Yes'],
         'osy' => ['OSY', 'nullable|in:Yes'],
         'elderly' => ['Elderly', 'nullable|in:Yes'],
+        'deaths' => ['Deaths', 'nullable|integer|min:0|max:100000000'],
         'signature' => ['Signature / acknowledgment reference', 'nullable|string|max:160'],
     ]],
     'fertilizer' => ['Fertilizer / Abuno', '🌱', 'Track farmer allocations and collection status.', [
         'name' => ['Farmer name', 'required|string|max:160'],
         'area' => ['Barangay', 'required|string|max:100'],
-        'type' => ['Fertilizer type', 'required|string|max:100'],
-        'quantity' => ['Bags allocated', 'required|integer|min:1|max:100000000'],
-        'status' => ['Collection status', 'required|in:Pending,Collected'],
-        'collected_at' => ['Collection date', 'exclude_unless:status,Collected|required|date_format:Y-m-d|after_or_equal:record_date'],
+        'quantity' => ['Bags allocated', 'required|integer|in:5'],
+        'type' => ['Fertilizer type', 'required|in:Complete,Urea'],
+        'bags_collected' => ['Bags collected', 'required|integer|min:0|max:5'],
+        'bags_remaining' => ['Remaining bags', 'nullable|integer|min:0|max:5'],
+        'status' => ['Collection status', 'nullable|in:Pending,Collected'],
+        'collected_at' => ['Collection date', 'nullable|date_format:Y-m-d|after_or_equal:record_date'],
     ]],
     'rice' => ['Rice Production', '🌾', 'Consolidate harvest statistics and compare production over time.', [
         'name' => ['Farm / source reference', 'required|string|max:160'],

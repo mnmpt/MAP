@@ -11,6 +11,15 @@
     $crop = $crop ?? null;
     $monthlyAccomplished = $monthlyAccomplished ?? false;
     $cropLabels = $modules['high-value-crops'][4];
+    $sectorBannerIcon = isset($sector) ? match ($sector) {
+        'high-value-crops' => match ($crop ?? null) {
+            'vegetable' => '🥬',
+            'cacao' => '🫘',
+            'banana' => '🍌',
+            default => '🌱',
+        },
+        default => $modules[$sector][1],
+    } : null;
     $title = $livestockRegisters[$livestockRegister][0] ?? ($tilapiaRegister ? 'Tilapia Dispersal' : (isset($sector) ? $modules[$sector][0] : match (true) {
         $report => 'Statistical Reports',
         $access => 'Access Requests',
@@ -24,6 +33,7 @@
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $title }} · MAP | LGU Sulop</title>
+    <link rel="icon" type="image/png" href="{{ asset('map-logo.png') }}">
     <link rel="stylesheet" href="{{ asset('agriculture.css') }}">
     <script src="{{ asset('agriculture.js') }}" defer></script>
     <script src="{{ asset('auth-ui.js') }}" defer></script>
@@ -43,21 +53,25 @@
                 @continue($key === 'farmers')
                 @continue($key === 'vaccine' && isset($visible['livestock']))
                 @continue($key === 'fertilizer' && (isset($visible['rice']) || isset($visible['corn'])))
-                @if ($key === 'vaccine')
-                    <span class="group-label">Poultry &amp; Livestock</span>
+                @if ($key === 'vaccine' && !isset($visible['livestock']))
+                    <span class="group-label">Vaccination</span>
                 @endif
-                <a @class(['subnav' => $key === 'vaccine', 'active' => ($sector ?? null) === $key && !$tilapiaRegister && $livestockRegister === null && $crop === null && !$monthlyAccomplished]) href="{{ route('sector', $key) }}"><span aria-hidden="true">{{ $icon }}</span>{{ $label }}</a>
+                <a @class([
+                    'subnav' => $key === 'vaccine',
+                    'subnav-nested' => $key === 'vaccine',
+                    'active' => ($sector ?? null) === $key && !$tilapiaRegister && $livestockRegister === null && $crop === null && !$monthlyAccomplished,
+                ]) href="{{ route('sector', $key) }}"><span aria-hidden="true">{{ $icon }}</span>{{ $key === 'vaccine' ? 'Pet Vaccination' : $label }}</a>
                 @if ($key === 'fisheries')
                     <a @class(['subnav', 'active' => $tilapiaRegister]) href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia']) }}">Tilapia Dispersal</a>
                 @elseif ($key === 'corn')
                     <a class="subnav" href="{{ route('sector', $key) }}#monthly-planting-accomplishment">Monthly Planting Accomplishment</a>
                 @elseif ($key === 'livestock')
                     @foreach ($livestockRegisters as $registerKey => [$registerLabel])
-                        <a @class(['subnav', 'active' => $livestockRegister === $registerKey]) href="{{ route('sector', ['sector' => $key, 'register' => $registerKey]) }}">{{ $registerLabel }}</a>
+                        <a @class(['subnav', 'active' => $livestockRegister === $registerKey]) href="{{ route('sector', ['sector' => $key, 'register' => $registerKey]) }}">{{ $registerKey === 'vaccination' ? 'Livestock Vaccination' : $registerLabel }}</a>
+                        @if ($registerKey === 'vaccination' && isset($visible['vaccine']))
+                            <a @class(['subnav', 'subnav-nested', 'active' => ($sector ?? null) === 'vaccine']) href="{{ route('sector', 'vaccine') }}">Pet Vaccination</a>
+                        @endif
                     @endforeach
-                    @if (isset($visible['vaccine']))
-                        <a @class(['subnav', 'active' => ($sector ?? null) === 'vaccine']) href="{{ route('sector', 'vaccine') }}">Pet Vaccination</a>
-                    @endif
                 @elseif ($key === 'high-value-crops')
                     @foreach ($cropLabels as $cropKey => $cropLabel)
                         <a @class(['subnav', 'active' => $crop === $cropKey && !$monthlyAccomplished]) href="{{ route('sector', ['sector' => $key, 'crop' => $cropKey]) }}">{{ $cropLabel }} Production Report</a>
@@ -85,8 +99,15 @@
         <div class="content">
             @if (session('notice'))<div class="notice" role="status">{{ session('notice') }}</div>@endif
             @if ($errors->any())<div class="notice error" role="alert"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-            <section @class(['banner', 'banner-overview' => request()->routeIs('dashboard') && $isHead])>
-                <div><p class="kicker"><span class="map-logo" aria-hidden="true"></span>{{ isset($sector) ? 'SECTOR WORKSPACE' : 'LGU SULOP · MUNICIPAL AGRICULTURE OFFICE' }}</p>
+            <section @class([
+                'banner',
+                'banner-overview' => request()->routeIs('dashboard') && $isHead,
+                'banner-sector' => isset($sector),
+                'banner-sector-'.($sector ?? '') => isset($sector),
+                'banner-crop-'.($crop ?? '') => ($sector ?? null) === 'high-value-crops' && $crop !== null,
+                'banner-register-'.($livestockRegister ?? '') => ($sector ?? null) === 'livestock' && $livestockRegister !== null,
+            ])>
+                <div class="banner-copy"><p class="kicker"><span class="map-logo" aria-hidden="true"></span>{{ isset($sector) ? 'SECTOR WORKSPACE' : 'LGU SULOP · MUNICIPAL AGRICULTURE OFFICE' }}</p>
                 <h1>{{ $title }}</h1>
                 <p>{{ isset($sector) ? $modules[$sector][2] : match (true) {
                     $report => 'Generate quarterly and annual summaries from recorded data.',
@@ -94,6 +115,7 @@
                     $directory => 'Find farmers and view service history from the sectors you can access.',
                     default => 'Monitor your office’s agricultural activities in one workspace.',
                 } }}</p></div>
+                @if (isset($sector))<span class="sector-banner-art" aria-hidden="true">{{ $sectorBannerIcon }}</span>@endif
                 @if ($canCreate ?? false)<button type="button" class="light" data-open="new-record">+ New record</button>
                 @elseif (!$report && !$access && !$directory && !isset($sector))<a class="button light" href="{{ route('reports', $period) }}">View reports</a>@endif
             </section>
@@ -135,7 +157,13 @@
                     <div class="cards">
                     @forelse ($summary as $key => $metrics)
                         <article class="panel sector-card">
-                            <span class="tile-icon" aria-hidden="true">{{ $modules[$key][1] }}</span>
+                            <div @class(['sector-card-banner', 'sector-card-banner-'.$key]) aria-hidden="true">
+                                @if ($key === 'high-value-crops')
+                                    <span>🥬</span><span>🫘</span><span>🍌</span>
+                                @else
+                                    <span>{{ $modules[$key][1] }}</span>
+                                @endif
+                            </div>
                             <h2><a href="{{ route('sector', ['sector' => $key] + $period) }}">{{ $modules[$key][0] }}</a></h2>
                             <dl>@foreach ($metrics as $label => $value)<div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>@endforeach</dl>
                         </article>
@@ -168,7 +196,7 @@
             @endif
 
             @if (isset($sector))
-                @if ($sector === 'rice' && $canWrite)
+                @if ($sector === 'rice' && $canManageRecords)
                     <details class="panel import">
                         <summary>Import rice harvest CSV</summary>
                         <p>Use this header and supply harvest dates as YYYY-MM-DD and quantities in kilograms. Reusing a source ID updates that harvest.</p>
@@ -273,26 +301,40 @@
                         }
                     @endphp
                     <div class="table-wrap" tabindex="0" role="region" aria-label="{{ $title }} records"><table>
-                        <thead><tr>@unless ($monthlyAccomplished)<th>{{ $poultryTotals !== null ? 'No.' : 'Date' }}</th>@endunless @foreach ($recordColumns as [$label])<th>{{ $label }}</th>@endforeach @if ($canWrite)<th>Action</th>@endif</tr></thead>
+                        <thead><tr>@unless ($monthlyAccomplished)<th>{{ $poultryTotals !== null ? 'No.' : 'Date' }}</th>@endunless @foreach ($recordColumns as [$label])<th>{{ $label }}</th>@endforeach @if ($canManageRecords)<th>Action</th>@endif</tr></thead>
                         <tbody>
                         @forelse ($records as $entry)
                             @php
                                 $values = json_decode($entry->details, true);
+                                $canManageEntry = $canManageRecords && (int) $entry->user_id === (int) auth()->id();
                             @endphp
-                            <tr>@unless ($monthlyAccomplished)<td>{{ $poultryTotals !== null ? $records->firstItem() + $loop->index : $entry->record_date }}</td>@endunless
+                            <tr data-record-id="{{ $entry->id }}">@unless ($monthlyAccomplished)<td>{{ $poultryTotals !== null ? $records->firstItem() + $loop->index : $entry->record_date }}</td>@endunless
                             @foreach ($recordColumns as $key => [$label])
                                 <td>{{ match (true) {
                                     $sector === 'high-value-crops' && $key === 'crop' => $cropLabels[$values[$key]] ?? '—',
                                     $sector === 'high-value-crops' && in_array($key, ['price', 'expenses', 'gross_income', 'net_income'], true) => isset($values[$key]) ? number_format($values[$key], 2) : '—',
+                                    $sector === 'vaccine' && $key === 'vaccine' && isset($values[$key]) && strcasecmp(trim($values[$key]), 'rabies') === 0 => 'Anti-Rabies',
+                                    $sector === 'fertilizer' && $key === 'bags_collected' => $values[$key] ?? (($values['status'] ?? null) === 'Collected' ? ($values['quantity'] ?? 0) : 0),
+                                    $sector === 'fertilizer' && $key === 'bags_remaining' => $values[$key] ?? (($values['quantity'] ?? 0) - (($values['status'] ?? null) === 'Collected' ? ($values['quantity'] ?? 0) : 0)),
                                     default => $values[$key] ?? '—',
                                 } }}</td>
                             @endforeach
-                            @if ($canWrite)<td><button class="quiet" data-open="record-{{ $entry->id }}">Edit</button></td>@endif</tr>
-                        @empty <tr><td colspan="{{ count($recordColumns) + (int) $canWrite + (int) !$monthlyAccomplished }}" class="empty">No records found.</td></tr>
+                            @if ($canManageRecords)
+                                <td>@if ($canManageEntry)<div class="record-actions">
+                                    <button type="button" class="quiet" data-open="record-{{ $entry->id }}">Edit</button>
+                                    <form method="post" action="{{ route('records.destroy', [$sector, $entry->id]) }}" data-record data-delete-record data-delete-record-id="{{ $entry->id }}" onsubmit="return confirm('Remove this record? This cannot be undone.')">
+                                        @csrf @method('DELETE')
+                                        <input type="hidden" name="record_id" value="{{ $entry->id }}">
+                                        <input type="hidden" name="name" value="{{ $values['name'] ?? $values['farmer_name'] ?? 'record' }}">
+                                        <button type="submit" class="quiet">Remove</button>
+                                    </form>
+                                </div>@endif</td>
+                            @endif</tr>
+                        @empty <tr><td colspan="{{ count($recordColumns) + (int) $canManageRecords + (int) !$monthlyAccomplished }}" class="empty">No records found.</td></tr>
                         @endforelse
                         </tbody>
                         @if ($poultryTotals !== null)
-                            <tfoot><tr><th scope="row" colspan="5">Total</th><td>{{ number_format($poultryTotals[0]) }}</td><td>{{ number_format($poultryTotals[1]) }}</td><td></td>@if ($canWrite)<td></td>@endif</tr></tfoot>
+                            <tfoot><tr><th scope="row" colspan="5">Total</th><td>{{ number_format($poultryTotals[0]) }}</td><td>{{ number_format($poultryTotals[1]) }}</td><td></td>@if ($canManageRecords)<td></td>@endif</tr></tfoot>
                         @endif
                     </table></div>
                     @endif
@@ -308,8 +350,9 @@
                         </form>
                     </dialog>
                 @endif
-                @if ($canWrite)
+                @if ($canManageRecords)
                     @foreach ($records as $entry)
+                        @continue((int) $entry->user_id !== (int) auth()->id())
                         <dialog id="record-{{ $entry->id }}">
                             <h2>{{ $crop !== null && !$monthlyAccomplished ? 'Edit '.$cropLabels[$crop].' production record' : 'Edit record' }}</h2>
                             <form method="post" action="{{ route('records.update', [$sector, $entry->id]) }}" data-record class="stack">

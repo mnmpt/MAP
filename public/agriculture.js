@@ -31,6 +31,14 @@ function notify(message) {
 
 function showState() {
     const entries = queued();
+    for (const [, entry] of entries) {
+        const recordId = entry.fields._method === 'DELETE' ? entry.fields.record_id : null;
+        if (recordId && /^\d+$/.test(String(recordId))) {
+            document.querySelectorAll('[data-record-id]').forEach(row => {
+                if (row.dataset.recordId === String(recordId)) row.remove();
+            });
+        }
+    }
     const connected = navigator.onLine;
     syncLabel.textContent = (connected ? 'Online' : 'Offline') + (entries.length ? ' · ' + entries.length + ' queued' : '');
     syncLabel.parentElement.classList.toggle('offline', !connected);
@@ -260,6 +268,7 @@ document.querySelectorAll('[data-record]').forEach(form => {
         updateIncome();
     }
     form.addEventListener('submit', async event => {
+        if (event.defaultPrevented) return;
         event.preventDefault();
         const button = form.querySelector('button[type=submit], button:not([type])');
         const fields = Object.fromEntries(new FormData(form));
@@ -293,7 +302,12 @@ document.querySelectorAll('[data-record]').forEach(form => {
                 form.reset();
                 form.elements.submission_id.value = crypto.randomUUID();
             }
-            form.closest('dialog').close();
+            form.closest('dialog')?.close();
+            if (form.dataset.deleteRecordId) {
+                document.querySelectorAll('[data-record-id]').forEach(row => {
+                    if (row.dataset.recordId === form.dataset.deleteRecordId) row.remove();
+                });
+            }
             notify('Draft saved on this device. It will sync when the server is reachable.');
             showState();
             if (offlineWorkspace) {

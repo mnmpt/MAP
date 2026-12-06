@@ -73,11 +73,65 @@ dialog { max-height: calc(100dvh - 1.5rem); overflow-y: auto; }
     .sidebar-toggle { min-width: 44px; }
     input, select, textarea { font-size: 1rem; }
 }
+
 .tilapia-register :is(th, td) { white-space: nowrap; }
 .tilapia-register tbody th { background: inherit; }
 .tilapia-flags { display: flex; flex-wrap: wrap; gap: .6rem 1rem; border: 1px solid var(--line); border-radius: .55rem; }
 .tilapia-flags label { display: flex; align-items: center; gap: .35rem; }
 .tilapia-flags input { width: auto; }
+
+.banner-sector {
+    min-height: 15rem;
+}
+.banner-copy { position: relative; z-index: 1; max-width: 42rem; }
+.sector-banner-art {
+    position: absolute;
+    z-index: 0;
+    inset: 50% 7% auto auto;
+    transform: translateY(-50%) rotate(-8deg);
+    font-size: clamp(7rem, 17vw, 13rem);
+    line-height: 1;
+    opacity: .7;
+    filter: drop-shadow(0 1rem 1.5rem #07140b66);
+    user-select: none;
+}
+.banner-sector-rice, .sector-card-banner-rice { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("rice-production.jpg") center 52% / cover; }
+.banner-sector-corn, .sector-card-banner-corn { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("corn-production.jpg") center 52% / cover; }
+.banner-sector-livestock, .sector-card-banner-livestock { --sector-banner-background: linear-gradient(90deg, #102419ed 0%, #102419ae 48%, #10241925 100%), url("livestock-monitoring-range.jpg") center 48% / cover; }
+.banner-sector-high-value-crops, .sector-card-banner-high-value-crops { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("high-value-crops-report.jpg") center 48% / cover; }
+.banner-sector-fisheries, .sector-card-banner-fisheries { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("fisheries-tilapia.jpg") center 50% / cover; }
+.banner-sector-vaccine, .sector-card-banner-vaccine { --sector-banner-background: linear-gradient(90deg, #102419ed 0%, #102419ae 48%, #10241925 100%), url("pet-vaccination.jpg") center 44% / cover; }
+.banner-sector-fertilizer, .sector-card-banner-fertilizer { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("fertilizer-production.jpg") center 55% / cover; }
+.banner-sector-farmers, .sector-card-banner-farmers { --sector-banner-background: linear-gradient(125deg, #285047, #39786b); }
+.banner-crop-vegetable { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("vegetable-production.jpg") center 50% / cover; }
+.banner-crop-cacao { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("cacao-production.jpg") center 50% / cover; }
+.banner-crop-banana { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("banana-production.jpg") center 50% / cover; }
+.banner-register-poultry-farms { --sector-banner-background: linear-gradient(90deg, #102419ed 0%, #102419ae 48%, #10241925 100%), url("poultry-hens.jpg") center 46% / cover; }
+.banner-register-vaccination { --sector-banner-background: linear-gradient(90deg, #102419ed 0%, #102419ae 48%, #10241925 100%), url("livestock-vaccination.jpg") center 48% / cover; }
+
+.sector-card { overflow: hidden; padding-top: 0; }
+.sector-card-banner {
+    min-height: 6.5rem;
+    margin: 0 -1.1rem .85rem;
+    padding: .4rem 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .25rem;
+    overflow: hidden;
+    background: var(--sector-banner-background, linear-gradient(125deg, #31512e, #668247));
+}
+.sector-card-banner span {
+    font-size: 3.5rem;
+    line-height: 1;
+    filter: drop-shadow(0 .3rem .35rem #07140b55);
+}
+.sector-card-banner:not(.sector-card-banner-farmers) > span { display: none; }
+.banner-sector:not(.banner-sector-farmers) .sector-banner-art { display: none; }
+
+@media (max-width: 900px) {
+    .sector-banner-art { inset-inline-end: 4%; font-size: clamp(6rem, 25vw, 10rem); }
+}
 
 /* Agriculture office palette and interaction states */
 :root {
@@ -536,4 +590,12 @@ dialog::backdrop { background: #040a07bc; }
         to { opacity: 1; transform: translateY(0); }
     }
 }
+
+.banner-sector {
+    min-height: 15rem;
+    background: var(--sector-banner-background, linear-gradient(115deg, #244d38, #477a4a));
+}
+.sidebar nav .subnav-nested { margin-inline-start: 2.15rem; font-size: .82rem; }
+.record-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.record-actions form { margin: 0; }
 

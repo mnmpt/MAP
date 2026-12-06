@@ -258,9 +258,10 @@ class AgricultureController extends Controller
         }
         $records = $query->orderByDesc('record_date')->orderByDesc('id')->paginate(15)->withQueryString();
         $canWrite = $this->canWriteSector($request->user(), $sector);
-        $canCreate = $this->canCreateRecord($request->user(), $sector);
+        $canManageRecords = $this->canCreateRecord($request->user(), $sector) && $request->user()->sector !== 'head';
+        $canCreate = $this->canCreateRecord($request->user(), $sector) && $request->user()->sector !== 'head';
 
-        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'canWrite', 'canCreate', 'year', 'quarter', 'previous', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals'));
+        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'previous', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals'));
     }
 
     public function store(Request $request, string $sector): JsonResponse|RedirectResponse
@@ -279,6 +280,7 @@ class AgricultureController extends Controller
         $query = $this->records()->where('sector', $sector)->where('id', $record);
         $current = $query->first();
         abort_if($current === null, 404);
+        abort_unless((int) $current->user_id === (int) $request->user()->id, 404);
         $data = $this->validateRecord($request->all(), $sector);
         if ($sector === 'livestock' && ($data['register'] ?? null) !== (json_decode($current->details, true)['register'] ?? null)) {
             throw ValidationException::withMessages(['register' => 'A livestock record must stay in its original register.']);
@@ -296,6 +298,16 @@ class AgricultureController extends Controller
         }
 
         return $request->expectsJson() ? response()->json(['message' => 'Record updated.']) : back()->with('notice', 'Record updated.');
+    }
+
+    public function destroy(Request $request, string $sector, int $record): JsonResponse|RedirectResponse
+    {
+        $this->authorizeWrite($request, $sector);
+        $deleted = $this->records()->where('sector', $sector)->where('id', $record)
+            ->where('user_id', $request->user()->id)->delete();
+        abort_unless($deleted === 1, 404);
+
+        return $request->expectsJson() ? response()->json(['message' => 'Record removed.']) : back()->with('notice', 'Record removed.');
     }
 
     public function import(Request $request): RedirectResponse
@@ -567,7 +579,7 @@ class AgricultureController extends Controller
     private function authorizeWrite(Request $request, string $sector): void
     {
         abort_unless(isset(config('agriculture')[$sector]), 404);
-        abort_unless($this->canWriteSector($request->user(), $sector), 403);
+        abort_unless($this->canCreateRecord($request->user(), $sector), 403);
     }
 
     private function canCreateRecord(User $user, string $sector): bool
@@ -614,6 +626,22 @@ class AgricultureController extends Controller
             $rules['submission_id'] = 'required|uuid';
         }
         $data = Validator::make($input, $rules)->validate();
+        if ($sector === 'vaccine' && strcasecmp(trim($data['vaccine']), 'rabies') === 0) {
+            $data['vaccine'] = 'Anti-Rabies';
+        }
+        if ($sector === 'vaccine') {
+            $data['farmer_name'] = $data['name'];
+        }
+        if ($sector === 'fertilizer') {
+            if ($data['bags_collected'] > $data['quantity']) {
+                throw ValidationException::withMessages(['bags_collected' => 'Bags collected cannot exceed the bags allocated.']);
+            }
+            $data['bags_remaining'] = $data['quantity'] - $data['bags_collected'];
+            $data['status'] = $data['bags_remaining'] === 0 ? 'Collected' : 'Pending';
+            if ($data['status'] === 'Collected' && empty($data['collected_at'])) {
+                throw ValidationException::withMessages(['collected_at' => 'Enter the collection date after all allocated bags are collected.']);
+            }
+        }
         if (in_array($register, ['routine-services', 'vaccination'], true)) {
             $data['name'] = Str::squish($data['first_name'].' '.$data['last_name']);
             $data['farmer_name'] = $data['name'];
@@ -738,6 +766,11 @@ class AgricultureController extends Controller
     private function metrics(string $sector, Collection $records): array
     {
         $quantity = $records->sum('quantity');
+        $distributedFingerlings = $records->sum(fn (array $record): int => ($record['transaction'] ?? null) === 'Sold' ? 0 : (int) ($record['quantity'] ?? 0));
+        $soldFingerlings = $records->sum(fn (array $record): int => ($record['transaction'] ?? null) === 'Sold' ? (int) ($record['quantity'] ?? 0) : 0);
+        $bagsCollected = $records->sum(fn (array $record): int => isset($record['bags_collected'])
+            ? (int) $record['bags_collected']
+            : (($record['status'] ?? null) === 'Collected' ? (int) ($record['quantity'] ?? 0) : 0));
 
         return match ($sector) {
             'corn' => ['Area planted (ha)' => $this->totalCornArea($this->cornAreas($records)), 'Barangays served' => $records->pluck('area')->unique()->count()],
@@ -749,8 +782,13 @@ class AgricultureController extends Controller
                 'Mortality rate' => $loaded ? round($deaths / $loaded * 100, 2).'%' : '—',
             ],
             'vaccine' => ['Doses administered' => $quantity, 'Barangays served' => $records->pluck('area')->unique()->count()],
-            'fisheries' => ['Fingerlings distributed' => $quantity, 'Farm area (ha)' => round($records->sum('hectares'), 2), 'Areas served' => $records->pluck('area')->unique()->count()],
-            'fertilizer' => ['Bags allocated' => $quantity, 'Bags collected' => $collected = $records->where('status', 'Collected')->sum('quantity'), 'Bags pending' => $quantity - $collected],
+            'fisheries' => [
+                'Fingerlings distributed' => $distributedFingerlings,
+                'Fingerlings sold' => $soldFingerlings,
+                'Deaths' => $records->sum('deaths'),
+                'Areas served' => $records->pluck('area')->unique()->count(),
+            ],
+            'fertilizer' => ['Bags allocated' => $quantity, 'Bags collected' => $bagsCollected, 'Bags pending' => $quantity - $bagsCollected],
             'rice' => ['Harvest (kg)' => round($quantity, 2), 'Area harvested (ha)' => $area = round($records->sum('hectares'), 4), 'Yield (kg/ha)' => $area ? round($quantity / $area, 2) : '—'],
             'farmers' => ['Farmer types' => $records->pluck('type')->map(fn (string $type) => mb_strtolower($type))->unique()->count()],
         };
@@ -913,12 +951,11 @@ class AgricultureController extends Controller
 
     private function tilapiaExcelReport(Collection $records, bool $canWrite): Response
     {
-        $columns = ['Date', 'Name'];
+        $columns = ['Date', 'Address (Barangay)', 'Name'];
         if ($canWrite) {
-            array_push($columns, 'Gender (M)', 'Gender (F)', 'Date of Birth', 'Age');
+            array_push($columns, 'Gender (M)', 'Gender (F)', 'Date of Birth', 'Age at transaction (days)');
         }
-        $columns[] = 'Address (Barangay)';
-        array_push($columns, 'Dispersal', 'Sold');
+        array_push($columns, 'Fingerlings added', 'Deaths', 'Fingerlings sold');
         if ($canWrite) {
             array_push($columns, 'IPs', '4Ps', 'PWD', 'OSY', 'Elderly');
         }
@@ -966,11 +1003,11 @@ class AgricultureController extends Controller
         $rowNumber = 8;
         foreach ($records as $record) {
             $details = json_decode($record->details, true);
-            $row = [$record->record_date, $details['name'] ?? ''];
+            $row = [$record->record_date, $details['area'] ?? '', $details['name'] ?? ''];
             if ($canWrite) {
                 $gender = $details['gender'] ?? '';
                 $birthDate = $details['birth_date'] ?? null;
-                $age = $birthDate === null ? '' : Carbon::parse($birthDate)->diff(Carbon::parse($record->record_date))->y;
+                $age = $birthDate === null ? '' : Carbon::parse($birthDate)->diff(Carbon::parse($record->record_date))->days;
                 array_push(
                     $row,
                     $gender === 'M' ? 'M' : '',
@@ -979,9 +1016,13 @@ class AgricultureController extends Controller
                     $age,
                 );
             }
-            $row[] = $details['area'] ?? '';
             $transaction = $details['transaction'] ?? null;
-            array_push($row, $transaction === 'Dispersal' ? 'Yes' : '', $transaction === 'Sold' ? 'Yes' : '');
+            array_push(
+                $row,
+                $transaction === 'Dispersal' ? (int) ($details['quantity'] ?? 0) : 0,
+                (int) ($details['deaths'] ?? 0),
+                $transaction === 'Sold' ? (int) ($details['quantity'] ?? 0) : 0,
+            );
             if ($canWrite) {
                 foreach (['ips', 'four_ps', 'pwd', 'osy', 'elderly'] as $flag) {
                     $row[] = $details[$flag] ?? '';
@@ -1000,8 +1041,8 @@ class AgricultureController extends Controller
         $merges = ['A1:'.$lastColumn.'1', 'A2:'.$lastColumn.'2', 'A3:'.$lastColumn.'3', 'A5:'.$lastColumn.'5', 'A'.$preparedByRow.':D'.$preparedByRow];
         $mergeXml = implode('', array_map(static fn (string $range): string => '<mergeCell ref="'.$range.'"/>', $merges));
         $widths = $canWrite
-            ? [14, 26, 10, 10, 16, 8, 20, 12, 10, 8, 8, 8, 8, 11, 14, 17, 22]
-            : [14, 26, 20, 12, 10, 14, 17];
+            ? [14, 20, 26, 10, 10, 16, 8, 14, 10, 14, 10, 8, 8, 8, 8, 11, 14, 22]
+            : [14, 20, 26, 16, 10, 16, 11, 14];
         $columnXml = '';
         foreach ($widths as $index => $width) {
             $columnXml .= '<col min="'.($index + 1).'" max="'.($index + 1).'" width="'.$width.'" customWidth="1"/>';
