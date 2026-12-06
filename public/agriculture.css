@@ -287,6 +287,10 @@ dialog { max-height: calc(100dvh - 1.5rem); overflow-y: auto; }
 .corn-report tfoot, .data tfoot th { background: #22382a; color: var(--ink); }
 .data tbody th { color: var(--ink); }
 .farmer-masterlist tbody th[scope="row"] { background: transparent; }
+.report-sectors { display: grid; gap: 1.5rem; }
+.report-sector { min-width: 0; }
+.report-sector > h3 { margin-bottom: .75rem; }
+.report-sector + .report-sector { border-top: 1px solid var(--line); padding-top: 1.5rem; }
 .report-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: 1rem; }
 .report-chart h2 { margin-bottom: .7rem; }
 .report-chart small { color: var(--muted); }

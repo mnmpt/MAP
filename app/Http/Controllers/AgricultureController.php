@@ -201,6 +201,12 @@ class AgricultureController extends Controller
         $crop = null;
         $barangay = '';
         $monthlyAccomplished = $sector === 'high-value-crops' && $request->query('report') === 'monthly-accomplished';
+        $financialReport = $sector === 'high-value-crops' && $request->query('report') === 'financial';
+        if ($financialReport) {
+            $start = Carbon::create($year, $quarter ? $quarter * 3 - 2 : 1, 1);
+            $query->where('record_date', '>=', $start->toDateString())
+                ->where('record_date', '<', $start->addMonths($quarter ? 3 : 12)->toDateString());
+        }
         if ($sector === 'high-value-crops') {
             $filters = $request->validate([
                 'crop' => ['nullable', Rule::in(array_keys(config('agriculture.high-value-crops')[4]))],
@@ -258,10 +264,10 @@ class AgricultureController extends Controller
         }
         $records = $query->orderByDesc('record_date')->orderByDesc('id')->paginate(15)->withQueryString();
         $canWrite = $this->canWriteSector($request->user(), $sector);
-        $canManageRecords = $this->canCreateRecord($request->user(), $sector) && $request->user()->sector !== 'head';
-        $canCreate = $this->canCreateRecord($request->user(), $sector) && $request->user()->sector !== 'head';
+        $canManageRecords = ! $financialReport && $this->canCreateRecord($request->user(), $sector) && $request->user()->sector !== 'head';
+        $canCreate = $canManageRecords;
 
-        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'previous', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals'));
+        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'previous', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'financialReport', 'livestockRegister', 'poultryTotals'));
     }
 
     public function store(Request $request, string $sector): JsonResponse|RedirectResponse
@@ -381,6 +387,14 @@ class AgricultureController extends Controller
         }
 
         $charts = $this->reportCharts($reportSectors, $records, $summary, $year, $quarter);
+        if (in_array('livestock', $reportSectors, true)) {
+            $charts['vaccine-types'] = [
+                'sector' => 'livestock',
+                'title' => 'Livestock vaccinations by vaccine type',
+                'values' => $this->vaccinationCounts($year, $quarter),
+                'unit' => 'vaccinations',
+            ];
+        }
 
         return view('agriculture', compact('visible', 'summary', 'year', 'quarter', 'selected', 'previous', 'reportTitle', 'charts'));
     }
@@ -613,6 +627,9 @@ class AgricultureController extends Controller
         foreach ($fields as $field => [$label, $rule]) {
             $rules[$field] = $rule;
         }
+        if ($sector === 'high-value-crops' && ($input['frequency'] ?? null) === 'Monthly') {
+            $rules['frequency'] = 'required|in:Monthly';
+        }
         $isTilapia = $sector === 'fisheries' && is_string($input['species'] ?? null)
             && strcasecmp(trim($input['species']), 'Tilapia') === 0;
         if ($isTilapia) {
@@ -703,13 +720,38 @@ class AgricultureController extends Controller
 
     private function periodRecords(array $sectors, int $year, int $quarter): Collection
     {
-        $start = Carbon::create($year, $quarter ? $quarter * 3 - 2 : 1, 1)->toDateString();
-        $end = Carbon::parse($start)->addMonths($quarter ? 3 : 12)->toDateString();
+        [$start, $end] = $this->periodBounds($year, $quarter);
 
         return $this->records()->whereIn('sector', $sectors)
             ->where(fn (Builder $query) => $query->where('sector', '!=', 'livestock')->orWhereNull('details->register'))
             ->where('record_date', '>=', $start)->where('record_date', '<', $end)
             ->get(['sector', 'record_date', 'details'])->groupBy('sector');
+    }
+
+    /** @return array{string, string} */
+    private function periodBounds(int $year, int $quarter): array
+    {
+        $start = Carbon::create($year, $quarter ? $quarter * 3 - 2 : 1, 1);
+
+        return [$start->toDateString(), $start->addMonths($quarter ? 3 : 12)->toDateString()];
+    }
+
+    private function vaccinationCounts(int $year, int $quarter): array
+    {
+        [$start, $end] = $this->periodBounds($year, $quarter);
+        $vaccinations = $this->records()->where('sector', 'livestock')->where('details->register', 'vaccination')
+            ->where('record_date', '>=', $start)->where('record_date', '<', $end)
+            ->select('id', 'details')->lazyById();
+        $counts = [];
+        $vaccineTypes = [];
+        foreach ($vaccinations as $vaccination) {
+            $type = Str::squish(json_decode($vaccination->details, true)['vaccine_type'] ?? '') ?: 'Unspecified';
+            $label = $vaccineTypes[Str::lower($type)] ??= $type;
+            $counts[$label] = ($counts[$label] ?? 0) + 1;
+        }
+        arsort($counts);
+
+        return $counts;
     }
 
     private function summarize(array $sectors, Collection $records): array
@@ -726,6 +768,8 @@ class AgricultureController extends Controller
     private function reportCharts(array $sectors, Collection $records, array $summary, int $year, int $quarter): array
     {
         $charts = [];
+        $firstMonth = $quarter ? $quarter * 3 - 2 : 1;
+        $reportMonths = range($firstMonth, $firstMonth + ($quarter ? 2 : 11));
         foreach ($sectors as $sector) {
             $rows = $records->get($sector, collect());
             $details = $rows->pluck('details')->map(fn (string $json) => json_decode($json, true));
@@ -741,9 +785,8 @@ class AgricultureController extends Controller
             };
             if ($metric !== null) {
                 $months = $rows->groupBy(fn (object $row) => (int) substr($row->record_date, 5, 2));
-                $firstMonth = $quarter ? $quarter * 3 - 2 : 1;
                 $values = [];
-                foreach (range($firstMonth, $firstMonth + ($quarter ? 2 : 11)) as $month) {
+                foreach ($reportMonths as $month) {
                     $monthDetails = $months->get($month, collect())->pluck('details')->map(fn (string $json) => json_decode($json, true));
                     $value = $this->metrics($sector, $monthDetails)[$metric];
                     $values[Carbon::create($year, $month, 1)->format('M')] = $value === '—' ? null : (float) $value;
@@ -758,9 +801,88 @@ class AgricultureController extends Controller
                 };
             }
             $charts[$sector] = compact('title', 'unit', 'values');
+            $charts['top-barangays-'.$sector] = $this->barangayRankingChart($sector, $details);
+            if ($sector === 'high-value-crops') {
+                $cropsByMonth = $rows->groupBy(fn (object $row): int => (int) substr($row->record_date, 5, 2))
+                    ->map(fn (Collection $monthRows): Collection => $monthRows->pluck('details')
+                        ->map(fn (string $json): array => json_decode($json, true))->groupBy('crop'));
+                foreach (config('agriculture.high-value-crops')[4] as $crop => $label) {
+                    $cropValues = [];
+                    foreach ($reportMonths as $month) {
+                        $cropRows = $cropsByMonth->get($month)?->get($crop);
+                        $cropValues[Carbon::create($year, $month, 1)->format('M')] = $cropRows === null
+                            ? null : round($cropRows->sum('quantity'), 3);
+                    }
+                    $charts['production-'.$crop] = [
+                        'sector' => $sector,
+                        'title' => $label.' production by month',
+                        'unit' => 'kg',
+                        'monthly' => true,
+                        'values' => array_filter($cropValues, fn (?float $value): bool => $value !== null) === [] ? [] : $cropValues,
+                    ];
+                }
+            }
+            if ($sector === 'fisheries') {
+                $transportRecords = $details->filter(fn (array $record): bool => isset($record['fingerlings_loaded'], $record['fingerlings_unloaded']));
+                $loaded = $transportRecords->sum('fingerlings_loaded');
+                $unloaded = $transportRecords->sum('fingerlings_unloaded');
+                $charts['fingerling-transport'] = [
+                    'sector' => $sector,
+                    'title' => 'Fingerlings loaded and unloaded (%)',
+                    'unit' => '%',
+                    'values' => $loaded > 0 ? ['Loaded' => 100, 'Unloaded' => round($unloaded / $loaded * 100, 2)] : [],
+                    'loaded' => $loaded,
+                    'unloaded' => $unloaded,
+                ];
+            }
+            if ($sector === 'livestock') {
+                $deathsByCause = $details->filter(fn (array $batch): bool => ($batch['deaths'] ?? 0) > 0)
+                    ->groupBy(fn (array $batch): string => Str::headline(Str::lower(Str::squish($batch['cause_of_death'] ?? ''))) ?: 'Unspecified')
+                    ->map(fn (Collection $batches): int => (int) $batches->sum('deaths'))
+                    ->sortDesc()->all();
+                $charts['deaths-by-cause'] = [
+                    'sector' => $sector,
+                    'title' => 'Livestock deaths by cause',
+                    'unit' => 'deaths',
+                    'values' => $deathsByCause,
+                ];
+            }
         }
 
         return $charts;
+    }
+
+    private function barangayRankingChart(string $sector, Collection $records): array
+    {
+        [$metric, $unit] = match ($sector) {
+            'rice' => ['Harvest (kg)', 'kg'],
+            'high-value-crops' => ['Production (kg)', 'kg'],
+            'livestock' => ['Animals harvested', 'animals'],
+            'corn' => ['Area planted (ha)', 'ha'],
+            'fisheries' => ['Fingerlings distributed', 'fingerlings'],
+            'vaccine' => ['Doses administered', 'doses'],
+            'fertilizer' => ['Bags collected', 'bags'],
+            'farmers' => ['Registered farmer profiles', 'profiles'],
+        };
+
+        $barangayField = $sector === 'farmers' ? 'barangay' : 'area';
+        $barangayName = fn (array $record): string => Str::squish($record[$barangayField] ?? '');
+        $values = $records->groupBy(fn (array $record): string => Str::lower($barangayName($record)))
+            ->forget('')
+            ->mapWithKeys(fn (Collection $barangayRecords): array => [
+                $barangayName($barangayRecords->first()) => $sector === 'farmers'
+                    ? $barangayRecords->count()
+                    : $this->metrics($sector, $barangayRecords)[$metric],
+            ])->filter(fn (int|float $value): bool => $value > 0)
+            ->sortKeys(SORT_NATURAL | SORT_FLAG_CASE)->sortDesc(SORT_NUMERIC)->take(3)->all();
+
+        return [
+            'sector' => $sector,
+            'title' => 'Most Highest Harvest Barangay',
+            'description' => 'Top 3 barangays by '.Str::lower($metric),
+            'unit' => $unit,
+            'values' => $values,
+        ];
     }
 
     private function metrics(string $sector, Collection $records): array
@@ -774,7 +896,7 @@ class AgricultureController extends Controller
 
         return match ($sector) {
             'corn' => ['Area planted (ha)' => $this->totalCornArea($this->cornAreas($records)), 'Barangays served' => $records->pluck('area')->unique()->count()],
-            'high-value-crops' => ['Production (kg)' => round($quantity, 3), 'Area (ha)' => round($records->sum('hectares'), 4)],
+            'high-value-crops' => ['Production (kg)' => round($quantity, 3)],
             'livestock' => [
                 'Animals loaded' => $loaded = $records->sum('loaded'),
                 'Animals harvested' => $records->sum('harvested'),

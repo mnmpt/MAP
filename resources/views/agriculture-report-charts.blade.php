@@ -1,15 +1,24 @@
 <div class="report-charts">
     @foreach ($charts as $key => $chart)
         @php
-            $monthly = in_array($key, ['rice', 'corn', 'livestock', 'fisheries', 'vaccine'], true);
+            $monthly = $chart['monthly'] ?? in_array($key, ['rice', 'corn', 'livestock', 'fisheries', 'vaccine'], true);
             $maximum = (float) max([0, ...array_values($chart['values'])]);
         @endphp
         <section class="panel report-chart" aria-labelledby="chart-{{ $key }}">
             <h2 id="chart-{{ $key }}">{{ $chart['title'] }}</h2>
-            @if ($summary[$key]['Records'] === 0)
-                <p>No records for this period.</p>
+            @if (isset($chart['description']))<p>{{ $chart['description'] }}</p>@endif
+            @if (($summary[$key]['Records'] ?? count($chart['values'])) === 0)
+                <p>{{ match ($key) {
+                    'deaths-by-cause' => 'No deaths recorded for this period.',
+                    'fingerling-transport' => 'No loading and unloading counts recorded for this period.',
+                    default => 'No records for this period.',
+                } }}</p>
             @else
-                @if ($key === 'farmers' && $summary[$key]['Farmer types'] > count($chart['values']))
+                @if ($key === 'deaths-by-cause')
+                    <p>Total deaths <strong>{{ number_format(array_sum($chart['values'])) }}</strong></p>
+                @elseif ($key === 'fingerling-transport')
+                    <p>{{ number_format($chart['unloaded']) }} of {{ number_format($chart['loaded']) }} loaded fingerlings were unloaded.</p>
+                @elseif ($key === 'farmers' && $summary[$key]['Farmer types'] > count($chart['values']))
                     <p>Top {{ count($chart['values']) }} types by profile count.</p>
                 @elseif ($key === 'fertilizer')
                     <p>Collection status of allocations recorded during this period.</p>
@@ -73,5 +82,8 @@
                 @endif
             @endif
         </section>
+        @if ($key === 'rice')
+            @include('agriculture-rice-comparison')
+        @endif
     @endforeach
 </div>

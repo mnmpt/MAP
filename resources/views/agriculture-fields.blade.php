@@ -25,7 +25,7 @@
 </label>
 @foreach ($fields as $key => [$label, $rule])
     @continue($sector === 'fertilizer' && $key === 'bags_remaining')
-    @if ($sector === 'high-value-crops' && $key === 'expenses' && $crop !== null && !$monthlyAccomplished)
+    @if ($sector === 'high-value-crops' && $key === 'expenses')
         <label>Gross income (PHP) <output class="crop-income" data-crop-gross>—</output></label>
     @endif
     @if ($sector === 'high-value-crops' && $key === 'crop' && $selectedCrop !== null)
@@ -33,7 +33,11 @@
         @continue
     @endif
     @continue($sector === 'high-value-crops' && $key === 'expansion' && $selectedCrop !== null && $selectedCrop !== 'banana')
+    @continue($key === 'vegetable_type' && $selectedCrop !== null && $selectedCrop !== 'vegetable')
     <label>{{ $label }}
+    @if ($sector === 'high-value-crops' && $key === 'frequency')
+        <br><small>(Monthly)</small>
+    @endif
     @if ($key === 'crop')
         <select name="crop" required>
             <option value="">Select a crop</option>
@@ -56,6 +60,20 @@
                 <option @selected(($details['status'] ?? 'Pending') === $status)>{{ $status }}</option>
             @endforeach</select>
         @endif
+    @elseif ($sector === 'high-value-crops' && $key === 'frequency')
+        @php($frequencyOptionsId = 'harvest-frequency-'.($entry->id ?? 'new-'.($crop ?? 'all')))
+        <input name="frequency" value="{{ $details['frequency'] ?? '' }}" list="{{ $frequencyOptionsId }}"
+            pattern="Monthly|[0-9]+" title="Enter a whole number or select Monthly" placeholder="Whole number or Monthly" required>
+        <datalist id="{{ $frequencyOptionsId }}">
+            <option value="Monthly"></option>
+        </datalist>
+    @elseif ($key === 'crop_type')
+        <select name="crop_type">
+            <option value="">Select a crop</option>
+            @foreach (['Rice', 'Corn'] as $cropType)
+                <option value="{{ $cropType }}" @selected(($details['crop_type'] ?? '') === $cropType)>{{ $cropType }}</option>
+            @endforeach
+        </select>
     @elseif ($sector === 'fertilizer' && $key === 'type')
         <select name="type" required>
             <option value="">Select fertilizer type</option>
@@ -75,11 +93,13 @@
             type="{{ match(true) { $key === 'unloaded_at' => 'datetime-local', in_array($key, ['collected_at', 'birth_date', 'animal_birth_date'], true) => 'date', str_contains($rule, '|integer') || str_contains($rule, '|numeric') => 'number', default => 'text' } }}"
             @if ($sector === 'fertilizer' && $key === 'quantity') min="5" max="5" readonly @endif
             @if (str_contains($rule, '|numeric')) step="any" @endif
+            @if (in_array($key, ['fertilized_count', 'unfertilized_count'], true)) min="0" @endif
+            @if ($key === 'fingerlings_loaded') min="1" @elseif ($key === 'fingerlings_unloaded') min="0" @endif
             @if (preg_match('/\|max:(\d+)/', $rule, $limit)) {{ str_contains($rule, '|string') ? 'maxlength' : 'max' }}="{{ $limit[1] }}" @endif
             @if (str_starts_with($rule, 'required')) required @endif>
     @endif
     </label>
+    @if ($sector === 'high-value-crops' && $key === 'expenses')
+        <label>Net income (PHP) <output class="crop-income" data-crop-net>—</output></label>
+    @endif
 @endforeach
-@if ($sector === 'high-value-crops' && $crop !== null && !$monthlyAccomplished)
-    <label>Net income (PHP) <output class="crop-income" data-crop-net>—</output></label>
-@endif

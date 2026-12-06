@@ -88,6 +88,8 @@ return [
         'area' => ['Barangay / area served', 'required|string|max:100'],
         'species' => ['Fingerling species', 'required|string|max:100'],
         'quantity' => ['Fingerlings distributed', 'required|integer|min:1|max:100000000'],
+        'fingerlings_loaded' => ['Fingerlings loaded', 'nullable|required_with:fingerlings_unloaded|integer|min:1|max:100000000'],
+        'fingerlings_unloaded' => ['Fingerlings unloaded', 'nullable|required_with:fingerlings_loaded|integer|min:0|lte:fingerlings_loaded'],
         'hectares' => ['Farm area (ha)', 'required|numeric|min:0|max:100000000'],
     ], [
         'transaction' => ['Transaction', 'nullable|in:Dispersal,Sold'],
@@ -104,6 +106,9 @@ return [
     'fertilizer' => ['Fertilizer / Abuno', '🌱', 'Track farmer allocations and collection status.', [
         'name' => ['Farmer name', 'required|string|max:160'],
         'area' => ['Barangay', 'required|string|max:100'],
+        'crop_type' => ['Crop', 'nullable|in:Rice,Corn'],
+        'fertilized_count' => ['Fertilized (plants)', 'nullable|integer|min:0|max:100000000'],
+        'unfertilized_count' => ['Not fertilized (plants)', 'nullable|integer|min:0|max:100000000'],
         'quantity' => ['Bags allocated', 'required|integer|in:5'],
         'type' => ['Fertilizer type', 'required|in:Complete,Urea'],
         'bags_collected' => ['Bags collected', 'required|integer|min:0|max:5'],
@@ -131,11 +136,12 @@ return [
         'name' => ['Farmer name', 'required|string|max:160'],
         'area' => ['Barangay', 'required|string|max:100'],
         'commodity' => ['Commodity / variety', 'required|string|max:100'],
+        'vegetable_type' => ['Vegetable type', 'exclude_unless:crop,vegetable|nullable|string|max:100'],
         'hectares' => ['Area (ha)', 'required|numeric|min:0|max:1000000|decimal:0,4'],
         'expansion' => ['Expansion (ha)', 'exclude_unless:crop,banana|nullable|numeric|min:0|max:1000000|decimal:0,4'],
         'frequency' => ['Frequency of harvest', 'required|integer|min:0|max:10000'],
         'quantity' => ['Production harvested (kg)', 'required|numeric|min:0|max:1000000|decimal:0,3'],
-        'price' => ['Price per kg (PHP)', 'required|numeric|min:0|max:1000000|decimal:0,2'],
+        'price' => ['Price per kilogram (PHP)', 'required|numeric|min:0|max:1000000|decimal:0,2'],
         'expenses' => ['Expenses (PHP)', 'required|numeric|min:0|max:1000000000000|decimal:0,2'],
         'remarks' => ['Remarks', 'nullable|string|max:500'],
     ], ['vegetable' => 'Vegetable', 'cacao' => 'Cacao', 'banana' => 'Banana'], [
