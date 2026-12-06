@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ isset($sectors) ? 'Register' : 'Sign in' }} · MAP | LGU Sulop</title><link rel="stylesheet" href="{{ asset('agriculture.css') }}"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ isset($sectors) ? 'Register' : 'Sign in' }} · MAP | LGU Sulop</title><link rel="icon" type="image/png" href="{{ asset('map-logo.png') }}"><link rel="stylesheet" href="{{ asset('agriculture.css') }}"></head>
 <body class="login">
 <main class="login-layout">
     <section @class(['login-card', 'login-card-registration' => isset($sectors)]) aria-labelledby="sign-in-title">

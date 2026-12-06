@@ -3,8 +3,8 @@
 @endphp
 <input name="species" type="hidden" value="Tilapia">
 <label>Date <input name="record_date" type="date" value="{{ $entry->record_date ?? now('Asia/Manila')->toDateString() }}" required></label>
-<label>Farmer name <input name="name" value="{{ $details['name'] ?? '' }}" maxlength="160" required></label>
 <label>Barangay <input name="area" value="{{ $details['area'] ?? '' }}" maxlength="100" required></label>
+<label>Farmer name <input name="name" value="{{ $details['name'] ?? '' }}" maxlength="160" required></label>
 <label>Transaction
     <select name="transaction" required>
         <option value="">Select a transaction</option>
@@ -14,7 +14,8 @@
     </select>
 </label>
 <label>Area (sq. m.) <input name="area_sqm" type="number" min="0" max="1000000000000" step="any" value="{{ isset($details['hectares']) ? $details['hectares'] * 10000 : '' }}" required></label>
-<label>Number of fingerlings received <input name="quantity" type="number" min="1" max="100000000" value="{{ $details['quantity'] ?? '' }}" required></label>
+<label>Number of fingerlings <input name="quantity" type="number" min="1" max="100000000" value="{{ $details['quantity'] ?? '' }}" required></label>
+<label>Deaths <input name="deaths" type="number" min="0" max="100000000" value="{{ $details['deaths'] ?? 0 }}"></label>
 <label>Gender
     <select name="gender">
         <option value="">Unspecified</option>

@@ -24,6 +24,7 @@
     <input name="record_date" type="date" value="{{ $entry->record_date ?? ($plantingMonth?->toDateString() ?? $date->toDateString()) }}" required>
 </label>
 @foreach ($fields as $key => [$label, $rule])
+    @continue($sector === 'fertilizer' && $key === 'bags_remaining')
     @if ($sector === 'high-value-crops' && $key === 'expenses' && $crop !== null && !$monthlyAccomplished)
         <label>Gross income (PHP) <output class="crop-income" data-crop-gross>—</output></label>
     @endif
@@ -48,18 +49,31 @@
             @endforeach
         </select>
     @elseif ($key === 'status')
-        <select name="status">@foreach (['Pending', 'Collected'] as $status)
-            <option @selected(($details['status'] ?? 'Pending') === $status)>{{ $status }}</option>
-        @endforeach</select>
+        @if ($sector === 'fertilizer')
+            <input value="{{ $details['status'] ?? 'Pending' }}" readonly aria-label="Collection status (calculated on save)">
+        @else
+            <select name="status">@foreach (['Pending', 'Collected'] as $status)
+                <option @selected(($details['status'] ?? 'Pending') === $status)>{{ $status }}</option>
+            @endforeach</select>
+        @endif
+    @elseif ($sector === 'fertilizer' && $key === 'type')
+        <select name="type" required>
+            <option value="">Select fertilizer type</option>
+            @foreach (['Complete', 'Urea'] as $fertilizerType)
+                <option value="{{ $fertilizerType }}" @selected(($details['type'] ?? '') === $fertilizerType)>{{ $fertilizerType }}</option>
+            @endforeach
+        </select>
     @elseif (in_array($key, ['assets', 'remarks'], true))
         <textarea name="{{ $key }}" maxlength="500">{{ $details[$key] ?? '' }}</textarea>
     @else
-        <input name="{{ $key }}" value="{{ $details[$key] ?? match (true) {
+        <input name="{{ $key }}" value="{{ $sector === 'fertilizer' && $key === 'quantity' ? 5 : ($details[$key] ?? match (true) {
             $key === 'deaths' => 0,
+            $key === 'bags_collected' => (($details['status'] ?? null) === 'Collected' ? ($details['quantity'] ?? 0) : 0),
             $key === 'area' && $sector === 'high-value-crops' => $barangay,
             default => '',
-        } }}"
+        }) }}"
             type="{{ match(true) { $key === 'unloaded_at' => 'datetime-local', in_array($key, ['collected_at', 'birth_date', 'animal_birth_date'], true) => 'date', str_contains($rule, '|integer') || str_contains($rule, '|numeric') => 'number', default => 'text' } }}"
+            @if ($sector === 'fertilizer' && $key === 'quantity') min="5" max="5" readonly @endif
             @if (str_contains($rule, '|numeric')) step="any" @endif
             @if (preg_match('/\|max:(\d+)/', $rule, $limit)) {{ str_contains($rule, '|string') ? 'maxlength' : 'max' }}="{{ $limit[1] }}" @endif
             @if (str_starts_with($rule, 'required')) required @endif>

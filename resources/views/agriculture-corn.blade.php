@@ -11,7 +11,7 @@
                 @foreach ([...array_values($varieties), 'All varieties'] as $heading)
                     <th colspan="3">{{ $heading }}</th>
                 @endforeach
-                @if ($canWrite)<th rowspan="2" scope="col">Action</th>@endif
+                @if ($canManageRecords)<th rowspan="2" scope="col">Action</th>@endif
             </tr>
             <tr>
                 @foreach (range(1, count($varieties) + 1) as $group)
@@ -23,12 +23,13 @@
             @forelse ($records as $entry)
                 @php
                     $details = json_decode($entry->details, true);
+                    $canManageEntry = $canManageRecords && (int) $entry->user_id === (int) auth()->id();
                     $areas = [];
                     foreach ($varieties as $key => $label) {
                         $areas[$key] = ['yellow' => (float) ($details[$key.'_yellow'] ?? 0), 'white' => (float) ($details[$key.'_white'] ?? 0)];
                     }
                 @endphp
-                <tr>
+                <tr data-record-id="{{ $entry->id }}">
                     <td>{{ $details['technician'] }}</td>
                     <td>{{ $details['area'] }}</td>
                     <td>{{ $records->firstItem() + $loop->index }}</td>
@@ -36,17 +37,25 @@
                     <td>{{ $details['gender'] ?? '—' }}</td>
                     <td>{{ $details['association'] ?? '—' }}</td>
                     @include('agriculture-corn-areas', ['areas' => $areas])
-                    @if ($canWrite)<td><button class="quiet" data-open="record-{{ $entry->id }}">Edit</button></td>@endif
+                    @if ($canManageRecords)<td>@if ($canManageEntry)<div class="record-actions">
+                        <button type="button" class="quiet" data-open="record-{{ $entry->id }}">Edit</button>
+                        <form method="post" action="{{ route('records.destroy', ['sector' => 'corn', 'record' => $entry->id]) }}" data-record data-delete-record data-delete-record-id="{{ $entry->id }}" onsubmit="return confirm('Remove this record? This cannot be undone.')">
+                            @csrf @method('DELETE')
+                            <input type="hidden" name="record_id" value="{{ $entry->id }}">
+                            <input type="hidden" name="name" value="{{ $details['name'] }}">
+                            <button type="submit" class="quiet">Remove</button>
+                        </form>
+                    </div>@endif</td>@endif
                 </tr>
             @empty
-                <tr><td colspan="{{ $canWrite ? 25 : 24 }}" class="empty">No planting records found for this month.</td></tr>
+                <tr><td colspan="{{ 24 + (int) $canManageRecords }}" class="empty">No planting records found for this month.</td></tr>
             @endforelse
         </tbody>
         <tfoot>
             <tr>
                 <th colspan="6" scope="row">{{ $search === '' ? 'Monthly totals (ha)' : 'Filtered totals (ha)' }}</th>
                 @include('agriculture-corn-areas', ['areas' => $plantingTotals])
-                @if ($canWrite)<td></td>@endif
+                @if ($canManageRecords)<td></td>@endif
             </tr>
         </tfoot>
     </table>
