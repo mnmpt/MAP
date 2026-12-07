@@ -1,12 +1,20 @@
 const scope = self.registration.scope;
 const cacheName = 'map-offline-v1';
 const workspace = new URL('offline', scope).href;
-const assets = ['agriculture.css', 'agriculture.js', 'map-logo.png', 'sulop-municipal-hall.jpg']
+const requiredAssets = ['agriculture.css', 'agriculture.js']
     .map(path => new URL(path, scope).href);
+const optionalAssets = ['map-logo.png', 'sulop-municipal-hall.jpg']
+    .map(path => new URL(path, scope).href);
+const assets = [...requiredAssets, ...optionalAssets];
 let workspaceGeneration = 0;
 
 self.addEventListener('install', event => {
-    event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()));
+    event.waitUntil((async () => {
+        const cache = await caches.open(cacheName);
+        await cache.addAll(requiredAssets);
+        await Promise.allSettled(optionalAssets.map(url => cache.add(url)));
+        await self.skipWaiting();
+    })());
 });
 
 self.addEventListener('activate', event => {
@@ -24,6 +32,14 @@ async function rememberWorkspace(response, generation) {
     if (generation !== workspaceGeneration) return false;
     await cache.put(workspace, response.clone());
     return true;
+}
+
+async function offlineWorkspaceResponse() {
+    const cache = await caches.open(cacheName);
+    return await cache.match(workspace) ?? new Response(
+        'The offline workspace has not been prepared in this browser. Reopen MAP while connected and sign in first.',
+        {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}},
+    );
 }
 
 self.addEventListener('message', event => {
@@ -48,8 +64,11 @@ self.addEventListener('fetch', event => {
             const cache = await caches.open(cacheName);
             try {
                 const response = await fetch(request);
-                if (response.ok) await cache.put(request, response.clone());
-                return response;
+                if (response.ok) {
+                    await cache.put(request, response.clone()).catch(() => {});
+                    return response;
+                }
+                return await cache.match(request) ?? response;
             } catch {
                 return await cache.match(request) ?? Response.error();
             }
@@ -58,16 +77,8 @@ self.addEventListener('fetch', event => {
     }
 
     if (request.mode !== 'navigate') return;
-    if (route === 'login' || route === 'register') {
-        event.respondWith(fetch(request).catch(async () => {
-            if (route === 'login') {
-                const cache = await caches.open(cacheName);
-                return await cache.match(workspace) ?? new Response('Offline sign-in is not available on this device yet. Open MAP while connected first.', {
-                    status: 503,
-                    headers: {'Content-Type': 'text/plain; charset=utf-8'},
-                });
-            }
-
+    if (route === 'register') {
+        event.respondWith(fetch(request).catch(() => {
             return new Response('Registration requires an internet connection.', {
                 status: 503,
                 headers: {'Content-Type': 'text/plain; charset=utf-8'},
@@ -75,19 +86,19 @@ self.addEventListener('fetch', event => {
         }));
         return;
     }
-    if (!['', 'offline', 'access', 'reports', 'farmers/directory'].includes(route) && !route.startsWith('sector/')) return;
+    if (!['', 'login', 'offline', 'access', 'reports', 'farmers/directory'].includes(route) && !route.startsWith('sector/')) return;
     const generation = workspaceGeneration;
     event.respondWith((async () => {
         try {
             const response = await fetch(request);
+            if (response.status >= 500) {
+                const cache = await caches.open(cacheName);
+                return await cache.match(workspace) ?? response;
+            }
             if (route === 'offline') await rememberWorkspace(response, generation).catch(() => {});
             return response;
         } catch {
-            const cached = await caches.match(workspace, {cacheName});
-            return cached ?? new Response('The offline workspace has not been prepared on this device. Reopen MAP when you have a connection.', {
-                status: 503,
-                headers: {'Content-Type': 'text/plain; charset=utf-8'},
-            });
+            return offlineWorkspaceResponse();
         }
     })());
 });

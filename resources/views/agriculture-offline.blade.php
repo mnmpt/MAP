@@ -10,8 +10,11 @@
 <body data-user="{{ $user->id }}" data-sync="{{ route('sync.session') }}" data-offline-workspace>
 <main class="content offline-workspace">
     <section class="panel" data-offline-lock aria-labelledby="offline-login-heading">
-        <h1 id="offline-login-heading">Sign in offline</h1>
-        <p>Unlock this device's saved workspace with your offline passcode.</p>
+        <header class="offline-lock-heading">
+            <span class="tile-icon" aria-hidden="true"><span class="passcode-icon"></span></span>
+            <h1 id="offline-login-heading">Sign in offline</h1>
+        </header>
+        <p>Enter your offline passcode to open the workspace saved in this browser.</p>
         <form class="stack" data-offline-unlock hidden>
             <label>Offline passcode <input name="passcode" type="password" autocomplete="current-password" required></label>
             <button type="submit">Unlock workspace</button>
@@ -26,18 +29,16 @@
                 <p>Save record drafts on this device. MAP syncs them once it can reach the server and confirm your sign-in.</p>
             </div>
             <div class="offline-actions">
-                <a class="button light" href="{{ route('dashboard') }}">Open online dashboard</a>
-                <button class="button light" type="button" data-offline-logout hidden>Log out</button>
+                <a class="button light" href="{{ route('dashboard') }}">
+                    Open online dashboard <span aria-hidden="true">→</span>
+                </a>
+                <button class="secondary offline-logout" type="button" data-offline-logout hidden>
+                    Log out <span class="passcode-icon" aria-hidden="true"></span>
+                </button>
             </div>
         </header>
-        <section class="panel" data-offline-setup hidden aria-labelledby="offline-setup-heading">
-            <h2 id="offline-setup-heading">Set an offline passcode</h2>
-            <p>Choose a passcode with at least 8 characters. You need to set it while signed in and online on this device.</p>
-            <form class="stack" data-offline-passcode-form>
-                <label>Offline passcode <input name="passcode" type="password" autocomplete="new-password" minlength="8" required></label>
-                <label>Confirm offline passcode <input name="passcode_confirmation" type="password" autocomplete="new-password" minlength="8" required></label>
-                <button type="submit">Save passcode on this device</button>
-            </form>
+        <section class="panel offline-passcode" id="offline-passcode" data-offline-setup hidden aria-labelledby="offline-setup-heading">
+            @include('agriculture-offline-passcode')
         </section>
         <section class="panel" aria-labelledby="draft-heading">
             <div class="section-head">

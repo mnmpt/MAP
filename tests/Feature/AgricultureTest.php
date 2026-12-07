@@ -318,12 +318,20 @@ class AgricultureTest extends TestCase
         $this->get('/sector/fisheries?register=tilapia')->assertOk()
             ->assertSee('Tilapia Fingerlings Dispersal and Sales')->assertSee('250')
             ->assertSee('Test Tilapia Farmer')->assertSee('1987-01-01')->assertDontSee('Test Catfish Farmer');
+        $this->get('/sector/fisheries?register=tilapia&format=pdf')
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertDownload('tilapia-dispersal-and-sold.pdf')
+            ->assertSee('TILAPIA FINGERLINGS DISPERSAL AND SOLD')
+            ->assertSee('01/01/1987')->assertDontSee('Test Catfish Farmer');
         $this->get('/farmers/directory')->assertOk()->assertSee('Tilapia fingerling sale')->assertDontSee('1987-01-01');
 
         $this->actingAs($other)->get('/sector/fisheries?register=tilapia')->assertForbidden();
         DB::table('sector_requests')->insert(['user_id' => $other->id, 'sector' => 'fisheries', 'status' => 'approved', 'reason' => 'Review records']);
         $this->get('/sector/fisheries?register=tilapia')->assertOk()->assertSee('Test Tilapia Farmer')
             ->assertDontSee('1987-01-01')->assertDontSee('Private acknowledgment ID');
+        $this->get('/sector/fisheries?register=tilapia&format=pdf')
+            ->assertOk()->assertSee('Test Tilapia Farmer')
+            ->assertDontSee('01/01/1987')->assertDontSee('Signature');
     }
 
     public function test_statistical_reports_compare_fingerling_loading_and_unloading(): void
@@ -426,6 +434,13 @@ class AgricultureTest extends TestCase
             ->assertSee('December Farmer')
             ->assertDontSee('November Farmer')
             ->assertSee('1.7500');
+        $this->get('/sector/corn?month=2026-12&format=pdf')
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertDownload('corn-monthly-planting-accomplishment-2026-12.pdf')
+            ->assertSee('CORN PROGRAM')->assertSee('December Farmer')
+            ->assertDontSee('November Farmer')->assertSee('1.75');
+        $this->getJson('/sector/corn?month=2026-12&format=xlsx')
+            ->assertUnprocessable()->assertJsonValidationErrors('format');
     }
 
     public function test_access_is_read_only_after_head_approval_and_can_be_revoked(): void
@@ -481,7 +496,8 @@ class AgricultureTest extends TestCase
             ->assertViewHas('charts', fn (array $charts): bool => $charts['top-barangays-livestock']['unit'] === 'animals'
                 && $charts['top-barangays-livestock']['values'] === ['North' => 45]);
         $this->get('/reports?year=2026&quarter=2&format=pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf');
-        $this->get('/reports?year=2026&quarter=2&format=docx')->assertOk()->assertDownload('agriculture-report.docx');
+        $this->getJson('/reports?year=2026&quarter=2&format=docx')
+            ->assertUnprocessable()->assertJsonValidationErrors('format');
     }
 
     public function test_statistical_reports_compare_livestock_deaths_by_cause(): void

@@ -20,7 +20,6 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpFoundation\Response;
-use ZipArchive;
 
 class AgricultureController extends Controller
 {
@@ -161,7 +160,7 @@ class AgricultureController extends Controller
         return view('agriculture', compact('visible', 'summary', 'recent', 'year', 'quarter', 'previous'));
     }
 
-    public function sector(Request $request, string $sector): View|RedirectResponse
+    public function sector(Request $request, string $sector): View|RedirectResponse|Response
     {
         if ($sector === 'farmers' && ! $request->boolean('profiles')) {
             return redirect()->route('farmers.directory', $request->only('q'));
@@ -174,7 +173,7 @@ class AgricultureController extends Controller
         $previous = $this->previousRice(array_intersect_key($visible, [$sector => true]), $year, $quarter);
         $search = $request->validate(['q' => 'nullable|string|max:160'])['q'] ?? '';
         $query = $this->records()->where('sector', $sector);
-        $format = $request->validate(['format' => ['nullable', 'in:xlsx']])['format'] ?? null;
+        $format = $request->validate(['format' => ['nullable', 'in:pdf']])['format'] ?? null;
         $livestockRegister = null;
         $poultryTotals = null;
         if ($sector === 'livestock') {
@@ -239,15 +238,15 @@ class AgricultureController extends Controller
         if ($sector === 'corn') {
             $plantingTotals = $this->cornAreas((clone $query)->select('id', 'details')->lazyById()
                 ->map(fn (object $record) => json_decode($record->details, true)));
-            if ($format === 'xlsx') {
-                return $this->cornExcelReport(
+            if ($format === 'pdf') {
+                return $this->cornPdfReport(
                     $plantingMonth,
                     (clone $query)->orderByDesc('record_date')->orderByDesc('id')->get(['details']),
                 );
             }
         }
-        if ($tilapiaRegister && $format === 'xlsx') {
-            return $this->tilapiaExcelReport(
+        if ($tilapiaRegister && $format === 'pdf') {
+            return $this->tilapiaPdfReport(
                 (clone $query)->orderByDesc('record_date')->orderByDesc('id')->get(['record_date', 'details']),
                 $this->canWriteSector($request->user(), $sector),
             );
@@ -369,7 +368,7 @@ class AgricultureController extends Controller
     {
         $visible = $this->visible($request);
         [$year, $quarter] = $this->period($request);
-        $filters = $request->validate(['sector' => ['nullable', 'string', Rule::in(array_keys(config('agriculture')))], 'format' => 'nullable|in:pdf,docx']);
+        $filters = $request->validate(['sector' => ['nullable', 'string', Rule::in(array_keys(config('agriculture')))], 'format' => 'nullable|in:pdf']);
         $selected = $filters['sector'] ?? null;
         abort_if($selected !== null && ! isset($visible[$selected]), 403);
         $reportSectors = $selected ? [$selected] : array_keys($visible);
@@ -379,9 +378,6 @@ class AgricultureController extends Controller
         $format = $filters['format'] ?? null;
         $reportTitle = ($quarter ? 'Quarter '.$quarter.' · ' : 'Annual · ').$year;
 
-        if ($format === 'docx') {
-            return $this->wordReport($reportTitle, $summary, $previous);
-        }
         if ($format === 'pdf') {
             return $this->pdfReport($reportTitle, $summary, $previous);
         }
@@ -938,7 +934,7 @@ class AgricultureController extends Controller
         return round(array_sum(array_map('array_sum', $totals)), 4);
     }
 
-    private function cornExcelReport(Carbon $plantingMonth, Collection $records): Response
+    private function cornPdfReport(Carbon $plantingMonth, Collection $records): Response
     {
         $varieties = config('agriculture.corn')[4];
         $totals = $this->cornAreas([]);
@@ -949,8 +945,8 @@ class AgricultureController extends Controller
             $details = json_decode($record->details, true);
             $row = [
                 $details['technician'] ?? '',
-                $details['area'] ?? '',
                 $index + 1,
+                $details['area'] ?? '',
                 $details['name'] ?? '',
                 $details['gender'] ?? '',
                 $details['association'] ?? '',
@@ -987,91 +983,26 @@ class AgricultureController extends Controller
         $footer[] = $totalWhite;
         $footer[] = $totalYellow + $totalWhite;
 
-        $columnName = static function (int $index): string {
-            $name = '';
-            while ($index > 0) {
-                $index--;
-                $name = chr(65 + ($index % 26)).$name;
-                $index = intdiv($index, 26);
-            }
+        $columns = ['AT/s', 'No.', 'Barangay/s', 'Farmers', 'Gender', 'Association'];
+        $groups = [['', 6]];
+        $widths = [24, 10, 18, 26, 13, 20];
+        foreach ([...array_values($varieties), 'TOTAL'] as $variety) {
+            $groups[] = [strtoupper($variety), 3];
+            array_push($columns, 'Yellow', 'White', 'Total');
+            array_push($widths, 12, 12, 12);
+        }
 
-            return $name;
-        };
-        $cell = static function (string $reference, mixed $value, int $style = 0): string {
-            $styleAttribute = $style > 0 ? ' s="'.$style.'"' : '';
-            if (is_int($value) || is_float($value)) {
-                return '<c r="'.$reference.'"'.$styleAttribute.'><v>'.$value.'</v></c>';
-            }
-
-            $text = htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
-
-            return '<c r="'.$reference.'" t="inlineStr"'.$styleAttribute.'><is><t xml:space="preserve">'.$text.'</t></is></c>';
-        };
-        $worksheetRows = [];
-        $addRow = static function (int $rowNumber, array $values, int $style, bool $numeric = false) use (&$worksheetRows, $columnName, $cell): void {
-            $cells = '';
-            foreach ($values as $index => $value) {
-                $cellStyle = $numeric && $index >= 6 ? $style : ($numeric ? 4 : $style);
-                $cells .= $cell($columnName($index + 1).$rowNumber, $value, $cellStyle);
-            }
-            $worksheetRows[] = '<row r="'.$rowNumber.'">'.$cells.'</row>';
-        };
-        $addRow(1, ['CORN PROGRAM'], 1);
-        $addRow(2, ['MONTHLY PLANTING ACCOMPLISHMENT (in hectares)'], 2);
-        $addRow(3, ['For the month of:', $plantingMonth->format('F Y')], 2);
-        $addRow(5, ['PROVINCE:', 'Davao del Sur'], 2);
-        $addRow(6, ['MUNICIPALITY:', 'SULOP'], 2);
-        $addRow(8, ['AT/s', 'Barangay/s', 'Number', 'Farmers', 'Gender', 'Association', strtoupper($plantingMonth->format('F Y'))], 3);
-        $groupLabels = array_fill(0, 24, '');
-        foreach ([...array_values($varieties), 'TOTAL'] as $index => $variety) {
-            $groupLabels[6 + ($index * 3)] = strtoupper($variety);
-        }
-        $addRow(9, $groupLabels, 3);
-        $subheadings = ['', '', '', '', '', ''];
-        foreach ([...array_values($varieties), 'Total'] as $variety) {
-            array_push($subheadings, 'Yellow', 'White', 'Total');
-        }
-        $addRow(10, $subheadings, 3);
-        $rowNumber = 11;
-        foreach ($sheetRows as $row) {
-            $addRow($rowNumber++, $row, 5, true);
-        }
-        $addRow($rowNumber, $footer, 7, true);
-
-        $merges = ['A1:X1', 'A2:X2', 'B5:X5', 'B6:X6', 'G8:X8'];
-        foreach (range(1, 6) as $column) {
-            $letter = $columnName($column);
-            $merges[] = $letter.'9:'.$letter.'10';
-        }
-        foreach (range(0, count($varieties)) as $index) {
-            $start = $columnName(7 + $index * 3);
-            $end = $columnName(9 + $index * 3);
-            $merges[] = $start.'9:'.$end.'9';
-        }
-        $mergeXml = implode('', array_map(static fn (string $range): string => '<mergeCell ref="'.$range.'"/>', $merges));
-        $widths = [24, 18, 10, 26, 13, 20];
-        for ($column = 7; $column <= 24; $column++) {
-            $widths[] = 12;
-        }
-        $columnXml = '';
-        foreach ($widths as $index => $width) {
-            $columnXml .= '<col min="'.($index + 1).'" max="'.($index + 1).'" width="'.$width.'" customWidth="1"/>';
-        }
-        $worksheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            .'<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
-            .'<sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="10" topLeftCell="A11" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-            .'<cols>'.$columnXml.'</cols><sheetData>'.implode('', $worksheetRows).'</sheetData>'
-            .'<mergeCells count="'.count($merges).'">'.$mergeXml.'</mergeCells>'
-            .'<pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>'
-            .'<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/></worksheet>';
-
-        $filename = 'corn-monthly-planting-accomplishment-'.$plantingMonth->format('Y-m').'.xlsx';
-
-        return $this->excelWorkbook($worksheet, 'Corn Accomplishment', $filename);
+        return $this->downloadPdfTable(
+            'corn-monthly-planting-accomplishment-'.$plantingMonth->format('Y-m').'.pdf',
+            ['CORN PROGRAM', 'MONTHLY PLANTING ACCOMPLISHMENT (in hectares)', 'For the month of: '.$plantingMonth->format('F Y'), 'PROVINCE: Davao del Sur', 'MUNICIPALITY: SULOP'],
+            $columns,
+            [...$sheetRows, $footer],
+            $widths,
+            groups: $groups,
+        );
     }
 
-    private function tilapiaExcelReport(Collection $records, bool $canWrite): Response
+    private function tilapiaPdfReport(Collection $records, bool $canWrite): Response
     {
         $columns = ['Date', 'Address (Barangay)', 'Name'];
         if ($canWrite) {
@@ -1086,43 +1017,7 @@ class AgricultureController extends Controller
             $columns[] = 'Signature';
         }
 
-        $columnName = static function (int $index): string {
-            $name = '';
-            while ($index > 0) {
-                $index--;
-                $name = chr(65 + ($index % 26)).$name;
-                $index = intdiv($index, 26);
-            }
-
-            return $name;
-        };
-        $cell = static function (string $reference, mixed $value, int $style = 0): string {
-            $styleAttribute = $style > 0 ? ' s="'.$style.'"' : '';
-            if (is_int($value) || is_float($value)) {
-                return '<c r="'.$reference.'"'.$styleAttribute.'><v>'.$value.'</v></c>';
-            }
-
-            $text = htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
-
-            return '<c r="'.$reference.'" t="inlineStr"'.$styleAttribute.'><is><t xml:space="preserve">'.$text.'</t></is></c>';
-        };
-        $worksheetRows = [];
-        $addRow = static function (int $rowNumber, array $values, int $style) use (&$worksheetRows, $columnName, $cell): void {
-            $cells = '';
-            foreach ($values as $index => $value) {
-                $cellStyle = is_int($value) || is_float($value) ? 5 : $style;
-                $cells .= $cell($columnName($index + 1).$rowNumber, $value, $cellStyle);
-            }
-            $worksheetRows[] = '<row r="'.$rowNumber.'">'.$cells.'</row>';
-        };
-        $lastColumn = $columnName(count($columns));
-        $addRow(1, ['Department of Agriculture Bureau of Fisheries and Aquatic Resources'], 1);
-        $addRow(2, ['PROVINCIAL TILAPIA NURSERY AND HATCHERY'], 2);
-        $addRow(3, ['Bansalan, Davao del Sur'], 2);
-        $addRow(5, ['TILAPIA FINGERLINGS DISPERSAL AND SOLD'], 1);
-        $addRow(7, $columns, 3);
-
-        $rowNumber = 8;
+        $rows = [];
         foreach ($records as $record) {
             $details = json_decode($record->details, true);
             $row = [$record->record_date, $details['area'] ?? '', $details['name'] ?? ''];
@@ -1155,84 +1050,151 @@ class AgricultureController extends Controller
             if ($canWrite) {
                 $row[] = $details['signature'] ?? '';
             }
-            $addRow($rowNumber++, $row, 4);
-        }
-        $preparedByRow = $rowNumber + 1;
-        $addRow($preparedByRow, ['Prepared by:'], 2);
-
-        $merges = ['A1:'.$lastColumn.'1', 'A2:'.$lastColumn.'2', 'A3:'.$lastColumn.'3', 'A5:'.$lastColumn.'5', 'A'.$preparedByRow.':D'.$preparedByRow];
-        $mergeXml = implode('', array_map(static fn (string $range): string => '<mergeCell ref="'.$range.'"/>', $merges));
-        $widths = $canWrite
-            ? [14, 20, 26, 10, 10, 16, 8, 14, 10, 14, 10, 8, 8, 8, 8, 11, 14, 22]
-            : [14, 20, 26, 16, 10, 16, 11, 14];
-        $columnXml = '';
-        foreach ($widths as $index => $width) {
-            $columnXml .= '<col min="'.($index + 1).'" max="'.($index + 1).'" width="'.$width.'" customWidth="1"/>';
-        }
-        $worksheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            .'<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
-            .'<sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="7" topLeftCell="A8" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-            .'<cols>'.$columnXml.'</cols><sheetData>'.implode('', $worksheetRows).'</sheetData>'
-            .'<mergeCells count="'.count($merges).'">'.$mergeXml.'</mergeCells>'
-            .'<pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>'
-            .'<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/></worksheet>';
-
-        return $this->excelWorkbook($worksheet, 'Tilapia Dispersal', 'tilapia-dispersal-and-sold.xlsx');
-    }
-
-    private function excelWorkbook(string $worksheet, string $sheetName, string $filename): Response
-    {
-        $file = tempnam(sys_get_temp_dir(), 'agriculture-report-');
-        abort_if($file === false, 500);
-        $zip = new ZipArchive;
-        abort_unless($zip->open($file, ZipArchive::OVERWRITE) === true, 500);
-        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
-        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'.$sheetName.'" sheetId="1" r:id="rId1"/></sheets></workbook>');
-        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
-        $zip->addFromString('xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.##"/></numFmts><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEE8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF555555"/></left><right style="thin"><color rgb="FF555555"/></right><top style="thin"><color rgb="FF555555"/></top><bottom style="thin"><color rgb="FF555555"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="164" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
-        $zip->addFromString('xl/worksheets/sheet1.xml', $worksheet);
-        $zip->close();
-
-        return response()->download($file, $filename, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Cache-Control' => 'no-store',
-        ])->deleteFileAfterSend();
-    }
-
-    private function reportLines(string $title, array $summary, ?float $previous): array
-    {
-        $lines = ['Agriculture Office Statistical Report', $title, ''];
-        foreach ($summary as $sector => $metrics) {
-            $lines[] = config('agriculture')[$sector][0];
-            foreach ($metrics as $label => $value) {
-                $lines[] = $label.': '.$value;
-            }
-            if ($sector === 'rice' && $previous !== null && $metrics['Records'] > 0) {
-                $lines[] = 'Harvest change from previous period (kg): '.round($metrics['Harvest (kg)'] - $previous, 2);
-            }
-            $lines[] = '';
+            $rows[] = $row;
         }
 
-        return $lines;
+        return $this->downloadPdfTable(
+            'tilapia-dispersal-and-sold.pdf',
+            ['Department of Agriculture Bureau of Fisheries and Aquatic Resources', 'PROVINCIAL TILAPIA NURSERY AND HATCHERY', 'Bansalan, Davao del Sur', 'TILAPIA FINGERLINGS DISPERSAL AND SOLD'],
+            $columns,
+            $rows,
+            $canWrite ? [14, 20, 26, 10, 10, 16, 10, 14, 10, 14, 8, 8, 8, 8, 8, 11, 14, 22] : [14, 20, 26, 16, 10, 16, 11, 14],
+            footer: 'Prepared by: ___________________________',
+        );
     }
 
     private function pdfReport(string $title, array $summary, ?float $previous): Response
     {
-        $content = "BT /F1 11 Tf 15 TL 48 785 Td\n";
-        foreach ($this->reportLines($title, $summary, $previous) as $line) {
-            $literal = strtr(mb_convert_encoding($line, 'Windows-1252', 'UTF-8'), ['\\' => '\\\\', '(' => '\(', ')' => '\)']);
-            $content .= '('.$literal.") Tj T*\n";
+        $rows = [];
+        foreach ($summary as $sector => $metrics) {
+            if ($sector === 'rice' && $previous !== null && $metrics['Records'] > 0) {
+                $metrics['Harvest change from previous period (kg)'] = round($metrics['Harvest (kg)'] - $previous, 2);
+            }
+            $sectorName = config('agriculture')[$sector][0];
+            foreach ($metrics as $label => $value) {
+                $rows[] = [$sectorName, $label, $value];
+                $sectorName = '';
+            }
         }
-        $content .= 'ET';
+
+        return $this->downloadPdfTable(
+            'agriculture-report.pdf',
+            ['MUNICIPALITY OF SULOP - DAVAO DEL SUR', 'AGRICULTURE OFFICE STATISTICAL REPORT', $title],
+            ['Sector', 'Indicator', 'Value'],
+            $rows,
+            [27, 55, 18],
+        );
+    }
+
+    /**
+     * @param  list<string>  $headings
+     * @param  list<string>  $columns
+     * @param  list<list<mixed>>  $rows
+     * @param  list<int>  $widths
+     * @param  list<array{string, int}>  $groups
+     */
+    private function downloadPdfTable(string $filename, array $headings, array $columns, array $rows, array $widths, array $groups = [], ?string $footer = null): Response
+    {
+        [$pageWidth, $pageHeight] = match (true) {
+            count($columns) > 10 => [1191, 842],
+            count($columns) > 3 => [842, 595],
+            default => [595, 842],
+        };
+        $margin = 30;
+        $fontSize = $pageWidth > 595 ? 8 : 9;
+        $columnWidths = array_map(fn (int $width): int => (int) floor($width * ($pageWidth - 2 * $margin) / array_sum($widths)), $widths);
+        $text = static function (string $value, int $size, int $x, int $y, string $font = 'F1'): string {
+            $literal = mb_convert_encoding($value, 'Windows-1252', 'UTF-8');
+            $literal = addcslashes($literal, "\\\\()\r\n");
+
+            return "BT /$font $size Tf $x $y Td ($literal) Tj ET\n";
+        };
+
+        $tableRow = static function (array $values, array $cellWidths, int $top, bool $header = false) use ($text, $margin, $fontSize): array {
+            $lineHeight = $fontSize + 2;
+            $cells = [];
+            foreach ($values as $index => $value) {
+                $cellWidth = $cellWidths[$index];
+                $capacity = max(1, (int) floor(($cellWidth - 8) / ($fontSize * .6)));
+                $value = preg_replace('/\s+/u', ' ', (string) $value) ?? '';
+                $encoded = mb_convert_encoding($value, 'Windows-1252', 'UTF-8');
+                $wrapped = wordwrap($encoded, $capacity, "\n", true);
+                $cells[] = explode("\n", mb_convert_encoding($wrapped, 'UTF-8', 'Windows-1252'));
+            }
+            $height = max(array_map('count', $cells)) * $lineHeight + 8;
+            $bottom = $top - $height;
+            $commands = '';
+            if ($header) {
+                $commands .= ".90 .94 .91 rg $margin $bottom ".array_sum($cellWidths)." $height re f 0 g\n";
+            }
+            $x = $margin;
+            foreach ($cells as $index => $lines) {
+                $width = $cellWidths[$index];
+                $commands .= "$x $bottom $width $height re S\n";
+                foreach ($lines as $line => $value) {
+                    $commands .= $text($value, $fontSize, $x + 4, $top - $fontSize - 4 - $line * $lineHeight);
+                }
+                $x += $width;
+            }
+
+            return [$commands, $bottom];
+        };
+
+        $pageHeading = ".45 .51 .47 RG .5 w\n";
+        $tableTop = $pageHeight - $margin;
+        foreach ($headings as $index => $heading) {
+            $size = $index < 2 ? 13 : 10;
+            $pageHeading .= $text($heading, $size, $margin, $tableTop - $size, $index < 2 ? 'F2' : 'F1');
+            $tableTop -= $size + 6;
+        }
+        $tableTop -= 7;
+        if ($groups !== []) {
+            $columnIndex = 0;
+            $groupWidths = [];
+            foreach ($groups as [, $span]) {
+                $groupWidths[] = array_sum(array_slice($columnWidths, $columnIndex, $span));
+                $columnIndex += $span;
+            }
+            [$groupHeader, $tableTop] = $tableRow(array_column($groups, 0), $groupWidths, $tableTop, true);
+            $pageHeading .= $groupHeader;
+        }
+        [$columnHeader, $tableTop] = $tableRow($columns, $columnWidths, $tableTop, true);
+        $pageHeading .= $columnHeader;
+
+        $pages = [];
+        $content = $pageHeading;
+        $top = $tableTop;
+        foreach ($rows as $row) {
+            [$commands, $bottom] = $tableRow($row, $columnWidths, $top);
+            if ($bottom < $margin + 34 && $top !== $tableTop) {
+                $pages[] = $content;
+                [$commands, $bottom] = $tableRow($row, $columnWidths, $tableTop);
+                $content = $pageHeading;
+            }
+            $content .= $commands;
+            $top = $bottom;
+        }
+        if ($footer !== null) {
+            $content .= $text($footer, 10, $margin, $top - 24);
+        }
+        $pages[] = $content;
+
         $objects = [
             '<< /Type /Catalog /Pages 2 0 R >>',
-            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
-            '<< /Length '.strlen($content)." >>\nstream\n".$content."\nendstream",
+            '',
+            '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>',
+            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
         ];
+        $pageReferences = [];
+        foreach ($pages as $index => $content) {
+            $pageObject = count($objects) + 1;
+            $contentObject = $pageObject + 1;
+            $pageReferences[] = "$pageObject 0 R";
+            $content .= $text('Page '.($index + 1).' of '.count($pages), 8, $margin, 18);
+            $objects[] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $pageWidth $pageHeight] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents $contentObject 0 R >>";
+            $objects[] = '<< /Length '.strlen($content)." >>\nstream\n".$content."\nendstream";
+        }
+        $objects[1] = '<< /Type /Pages /Kids ['.implode(' ', $pageReferences).'] /Count '.count($pages).' >>';
         $pdf = "%PDF-1.4\n";
         $offsets = "0000000000 65535 f \n";
         foreach ($objects as $index => $object) {
@@ -1240,26 +1202,9 @@ class AgricultureController extends Controller
             $pdf .= ($index + 1)." 0 obj\n".$object."\nendobj\n";
         }
         $xref = strlen($pdf);
-        $pdf .= "xref\n0 6\n".$offsets."trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n".$xref."\n%%EOF";
+        $size = count($objects) + 1;
+        $pdf .= "xref\n0 $size\n".$offsets."trailer\n<< /Size $size /Root 1 0 R >>\nstartxref\n$xref\n%%EOF";
 
-        return response($pdf, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="agriculture-report.pdf"', 'Cache-Control' => 'no-store']);
-    }
-
-    private function wordReport(string $title, array $summary, ?float $previous): Response
-    {
-        $file = tempnam(sys_get_temp_dir(), 'agriculture-');
-        abort_if($file === false, 500);
-        $zip = new ZipArchive;
-        abort_unless($zip->open($file, ZipArchive::OVERWRITE) === true, 500);
-        $zip->addFromString('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
-        $zip->addFromString('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-        $paragraphs = '';
-        foreach ($this->reportLines($title, $summary, $previous) as $line) {
-            $paragraphs .= '<w:p><w:r><w:t>'.htmlspecialchars($line, ENT_XML1 | ENT_QUOTES, 'UTF-8').'</w:t></w:r></w:p>';
-        }
-        $zip->addFromString('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$paragraphs.'</w:body></w:document>');
-        $zip->close();
-
-        return response()->download($file, 'agriculture-report.docx', ['Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control' => 'no-store'])->deleteFileAfterSend();
+        return response($pdf, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$filename.'"', 'Cache-Control' => 'no-store']);
     }
 }

@@ -267,9 +267,29 @@ function sameVerifier(left, right) {
     return difference === 0;
 }
 
+const passcodeLabels = Array.from(document.querySelectorAll('[data-offline-passcode-reset-label]'), element => ({
+    element,
+    setupLabel: element.textContent,
+}));
+
+function updatePasscodeLabels(hasPasscode) {
+    passcodeLabels.forEach(({element, setupLabel}) => {
+        element.textContent = hasPasscode ? element.dataset.offlinePasscodeResetLabel : setupLabel;
+    });
+}
+
+async function refreshPasscodeLabels() {
+    if (!passcodeLabels.length) return;
+    const savedPasscode = await getLocalSetting(offlinePasscodeKey(userId)).catch(() => null);
+    updatePasscodeLabels(Boolean(savedPasscode?.salt && savedPasscode?.verifier));
+}
+
 async function initializeOfflineAccess() {
     const lock = document.querySelector('[data-offline-lock]');
-    if (!lock) return;
+    if (!lock) {
+        await refreshPasscodeLabels();
+        return;
+    }
 
     const userId = document.body.dataset.user;
     const content = document.querySelector('[data-offline-content]');
@@ -278,13 +298,20 @@ async function initializeOfflineAccess() {
     const setupForm = document.querySelector('[data-offline-passcode-form]');
     const logoutButton = document.querySelector('[data-offline-logout]');
     const message = document.querySelector('[data-offline-lock-message]');
-    const showLockMessage = value => {
+    const showLockMessage = (value, isError = true) => {
         message.textContent = value;
+        message.classList.toggle('error', isError);
         message.hidden = false;
+    };
+    const showMissingPasscode = () => {
+        unlockForm.reset();
+        unlockForm.hidden = true;
+        showLockMessage('No offline passcode is saved here for this account. Reconnect, sign in, and choose Set offline passcode from your account menu.', false);
     };
 
     const savedPasscode = await getLocalSetting(offlinePasscodeKey(userId)).catch(() => null);
     logoutButton.hidden = !savedPasscode?.salt || !savedPasscode?.verifier;
+    updatePasscodeLabels(!logoutButton.hidden);
     logoutButton.addEventListener('click', async () => {
         try {
             await setLocalSetting(offlineLockKey(userId), true);
@@ -297,18 +324,20 @@ async function initializeOfflineAccess() {
         setupPanel.hidden = true;
         unlockForm.hidden = false;
         unlockForm.reset();
-        message.textContent = 'You are logged out on this device. Enter your offline passcode to sign in again.';
-        message.hidden = false;
+        showLockMessage('Enter your offline passcode to unlock this workspace again.', false);
     });
 
     const [onlineSession, isLocked] = await Promise.all([
         navigator.onLine ? currentSession().catch(() => null) : null,
         getLocalSetting(offlineLockKey(userId)).catch(() => false),
     ]);
-    if (onlineSession && !isLocked) {
+    if (onlineSession && (!isLocked || savedPasscode === undefined)) {
         lock.hidden = true;
         content.hidden = false;
         setupPanel.hidden = false;
+        if (location.hash === '#offline-passcode') {
+            setupForm.elements.passcode.focus();
+        }
     } else {
         lock.hidden = false;
         content.hidden = true;
@@ -322,7 +351,7 @@ async function initializeOfflineAccess() {
             const savedPasscode = await getLocalSetting(offlinePasscodeKey(userId));
             unlockForm.hidden = !savedPasscode?.salt || !savedPasscode?.verifier;
             if (unlockForm.hidden) {
-                showLockMessage('Open the offline workspace while signed in and connected, then set an offline passcode first.');
+                showMissingPasscode();
             } else {
                 message.hidden = true;
             }
@@ -338,26 +367,47 @@ async function initializeOfflineAccess() {
         button.disabled = true;
         try {
             const savedPasscode = await getLocalSetting(offlinePasscodeKey(userId));
+            if (!savedPasscode?.salt || !savedPasscode?.verifier) {
+                showMissingPasscode();
+                return;
+            }
             const verifier = await deriveOfflineVerifier(unlockForm.elements.passcode.value, savedPasscode.salt);
             if (!sameVerifier(verifier, savedPasscode.verifier)) {
-                throw new Error('That offline passcode is not correct.');
+                showLockMessage('That offline passcode is incorrect. Try again.');
+                return;
             }
             await setLocalSetting(offlineLockKey(userId), false);
             lock.hidden = true;
             content.hidden = false;
             unlockForm.reset();
             showState();
-        } catch (error) {
-            showLockMessage(error.message || 'Could not unlock the offline workspace.');
+        } catch {
+            showLockMessage('MAP couldn’t unlock the offline workspace. Reconnect and sign in to check your offline passcode settings.');
         } finally {
             button.disabled = false;
         }
+    });
+}
+
+function initializePasscodeForm() {
+    const setupForm = document.querySelector('[data-offline-passcode-form]');
+    if (!setupForm) return;
+
+    const setupStatus = setupForm.querySelector('[data-offline-passcode-status]');
+    const logoutButton = document.querySelector('[data-offline-logout]');
+    setupForm.closest('dialog')?.addEventListener('close', () => {
+        setupForm.reset();
+        if (setupStatus) setupStatus.textContent = '';
     });
 
     setupForm.addEventListener('submit', async event => {
         event.preventDefault();
         const button = setupForm.querySelector('button[type=submit], button:not([type])');
         button.disabled = true;
+        if (setupStatus) {
+            setupStatus.textContent = '';
+            setupStatus.classList.remove('error');
+        }
         try {
             const current = await currentSession();
             if (!current) throw new Error('Reconnect and sign in again before setting an offline passcode.');
@@ -367,12 +417,25 @@ async function initializeOfflineAccess() {
             }
             const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
             const verifier = await deriveOfflineVerifier(passcode, salt);
+            const previousPasscode = await getLocalSetting(offlinePasscodeKey(userId));
             await setLocalSetting(offlinePasscodeKey(userId), {salt, verifier});
-            logoutButton.hidden = false;
+            const savedMessage = previousPasscode?.salt && previousPasscode?.verifier
+                ? 'Offline passcode reset in this browser.'
+                : 'Offline passcode saved in this browser.';
+            if (logoutButton) logoutButton.hidden = false;
+            updatePasscodeLabels(true);
+            prepareOfflineWorkspace();
             setupForm.reset();
-            notify('Offline passcode saved on this device.');
+            if (setupStatus) setupStatus.textContent = savedMessage;
+            else notify(savedMessage);
         } catch (error) {
-            notify(error.message || 'Could not save the offline passcode on this device.');
+            const errorMessage = error.message || 'Could not save the offline passcode in this browser.';
+            if (setupStatus) {
+                setupStatus.classList.add('error');
+                setupStatus.textContent = errorMessage;
+            } else {
+                notify(errorMessage);
+            }
         } finally {
             button.disabled = false;
         }
@@ -619,28 +682,58 @@ document.querySelectorAll('[data-record]').forEach(form => {
 window.addEventListener('online', () => { showState(); sync(); });
 window.addEventListener('offline', showState);
 localDataChannel?.addEventListener('message', () => showState());
+localDataChannel?.addEventListener('message', refreshPasscodeLabels);
+window.addEventListener('pageshow', event => {
+    if (event.persisted) refreshPasscodeLabels();
+});
 showState();
 sync();
 setInterval(sync, 30000);
 
 const offlineStatus = document.querySelector('[data-offline-status]');
-if (offlineStatus && 'serviceWorker' in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register(document.body.dataset.workerUrl)
+let preparingOfflineWorkspace;
+
+function prepareOfflineWorkspace() {
+    if (!offlineStatus || !navigator.onLine || preparingOfflineWorkspace) return;
+    if (!('serviceWorker' in navigator) || !window.isSecureContext) {
+        offlineStatus.textContent = 'Offline reopening requires HTTPS or localhost.';
+        return;
+    }
+
+    offlineStatus.textContent = 'Preparing offline workspace…';
+    let timeout;
+    let channel;
+    const preparation = navigator.serviceWorker.register(document.body.dataset.workerUrl)
         .then(() => navigator.serviceWorker.ready)
-        .then(registration => {
-            const channel = new MessageChannel();
-            channel.port1.onmessage = async ({data}) => {
-                const hasPasscode = await getLocalSetting(offlinePasscodeKey(document.body.dataset.user)).catch(() => null);
-                offlineStatus.textContent = data.ready
-                    ? (hasPasscode ? 'Ready to use offline.' : 'Set an offline passcode in the offline workspace first.')
-                    : 'Could not prepare the offline workspace.';
-                channel.port1.close();
-            };
-            registration.active.postMessage({type: 'prepare-workspace', user: document.body.dataset.user}, [channel.port2]);
+        .then(registration => new Promise((resolve, reject) => {
+            if (timeout === undefined) {
+                reject(new Error('Offline workspace preparation expired.'));
+                return;
+            }
+            channel = new MessageChannel();
+            channel.port1.onmessage = ({data}) => resolve(data.ready);
+            registration.active.postMessage({type: 'prepare-workspace', user: userId}, [channel.port2]);
+        }));
+    const deadline = new Promise((resolve, reject) => {
+        timeout = setTimeout(() => reject(new Error('Offline workspace preparation timed out.')), 15000);
+    });
+    preparingOfflineWorkspace = Promise.race([preparation, deadline])
+        .then(async ready => {
+            const passcode = await getLocalSetting(offlinePasscodeKey(userId)).catch(() => null);
+            offlineStatus.textContent = ready
+                ? (passcode?.salt && passcode?.verifier ? 'Ready to use offline.' : 'Set an offline passcode from your account menu first.')
+                : 'Could not prepare the offline workspace.';
         })
-        .catch(() => { offlineStatus.textContent = 'Offline workspace could not be prepared.'; });
-} else if (offlineStatus) {
-    offlineStatus.textContent = 'Offline reopening requires HTTPS or localhost.';
+        .catch(() => { offlineStatus.textContent = 'Offline workspace could not be prepared.'; })
+        .finally(() => {
+            clearTimeout(timeout);
+            timeout = undefined;
+            channel?.port1.close();
+            preparingOfflineWorkspace = null;
+        });
 }
 
+window.addEventListener('online', prepareOfflineWorkspace);
+prepareOfflineWorkspace();
+initializePasscodeForm();
 initializeOfflineAccess();
