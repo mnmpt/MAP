@@ -5,7 +5,7 @@
     <table class="corn-report">
         <thead>
             <tr>
-                @foreach (['AT', 'Barangay', 'No.', 'Farmer', 'Gender', 'Association'] as $heading)
+                @foreach (['AT', 'No.', 'Barangay', 'Farmer', 'Gender', 'Association'] as $heading)
                     <th rowspan="2" scope="col">{{ $heading }}</th>
                 @endforeach
                 @foreach ([...array_values($varieties), 'All varieties'] as $heading)
@@ -31,8 +31,8 @@
                 @endphp
                 <tr data-record-id="{{ $entry->id }}">
                     <td>{{ $details['technician'] }}</td>
-                    <td>{{ $details['area'] }}</td>
                     <td>{{ $records->firstItem() + $loop->index }}</td>
+                    <td>{{ $details['area'] }}</td>
                     <th scope="row">{{ $details['name'] }}</th>
                     <td>{{ $details['gender'] ?? '—' }}</td>
                     <td>{{ $details['association'] ?? '—' }}</td>

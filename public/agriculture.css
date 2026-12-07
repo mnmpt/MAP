@@ -23,7 +23,49 @@ dialog{width:min(94vw,34rem);max-height:90vh;border:1px solid var(--line);border
 .sidebar nav .subnav { margin-inline-start: 1.25rem; font-size: .87rem; }
 .crop-income { padding: .57rem .7rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface-raised); color: var(--green); font-variant-numeric: tabular-nums; }
 .offline-workspace { max-width: 68rem; }
-.offline-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.offline-actions {
+    display: grid;
+    flex: none;
+    gap: .5rem;
+    max-width: 100%;
+}
+
+.offline-actions > :is(a, button):not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .85rem;
+    min-height: 2.75rem;
+    padding: .6rem .9rem;
+    font-size: .9rem;
+    text-align: start;
+    white-space: normal;
+}
+
+.offline-actions .offline-logout {
+    border-color: #738678;
+    background: var(--forest);
+    color: var(--ink);
+}
+
+.offline-actions .offline-logout:hover {
+    border-color: var(--muted);
+    background: var(--surface-raised);
+    filter: none;
+}
+
+.offline-actions > [hidden] { display: none; }
+
+@media (min-width: 481px) and (max-width: 900px) {
+    .offline-actions {
+        display: flex;
+        flex-wrap: wrap;
+    }
+}
+
+@media (max-width: 480px) {
+    .offline-actions { align-self: stretch; }
+}
 .offline-form-list { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: .8rem; }
 .sidebar[hidden], .sidebar-toggle[hidden] { display: none; }
 .sidebar {
@@ -603,4 +645,211 @@ dialog::backdrop { background: #040a07bc; }
 .sidebar nav .subnav-nested { margin-inline-start: 2.15rem; font-size: .82rem; }
 .record-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .record-actions form { margin: 0; }
+
+.account-menu {
+    margin-top: auto;
+}
+
+.account-menu summary {
+    cursor: pointer;
+    list-style: none;
+    padding: .55rem;
+    border: 1px solid var(--line);
+    border-radius: .7rem;
+    background: var(--surface);
+}
+
+.account-menu summary:hover,
+.account-menu[open] summary {
+    background: var(--surface-raised);
+}
+
+.account-menu summary::-webkit-details-marker {
+    display: none;
+}
+
+.account-menu summary::after {
+    content: "";
+    flex: none;
+    width: .45rem;
+    height: .45rem;
+    margin-inline: auto .35rem;
+    border-right: 2px solid var(--muted);
+    border-bottom: 2px solid var(--muted);
+    transform: rotate(45deg);
+}
+
+.account-menu[open] summary::after {
+    transform: rotate(225deg);
+}
+
+.account-menu-option {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    min-height: 2.75rem;
+    width: 100%;
+    margin-top: .35rem;
+    padding: .6rem .85rem;
+    border: 1px solid var(--line);
+    border-radius: .65rem;
+    background: var(--surface);
+    font-size: .9rem;
+    font-weight: 650;
+    text-align: start;
+    white-space: normal;
+}
+
+.account-menu-option:hover {
+    border-color: var(--green);
+    background: var(--surface-raised);
+}
+
+.passcode-icon {
+    position: relative;
+    display: block;
+    flex: none;
+    width: .85rem;
+    height: .65rem;
+    margin-top: .25rem;
+    border: 1.5px solid currentColor;
+    border-radius: .18rem;
+}
+
+.passcode-icon::before {
+    content: "";
+    position: absolute;
+    inset: -.44rem .1rem auto;
+    height: .4rem;
+    border: 1.5px solid currentColor;
+    border-bottom: 0;
+    border-radius: .3rem .3rem 0 0;
+}
+
+.offline-passcode {
+    margin-block: 1rem;
+    padding: clamp(1rem, 3vw, 1.6rem);
+    scroll-margin-top: 1rem;
+}
+
+.offline-passcode-dialog h2,
+.offline-passcode-dialog .offline-passcode-heading p {
+    margin-bottom: 0;
+}
+
+.offline-passcode-heading {
+    display: flex;
+    align-items: flex-start;
+    gap: .8rem;
+}
+
+.offline-passcode-heading h2 {
+    font-size: 1.25rem;
+}
+
+.offline-passcode-heading p {
+    margin: .2rem 0 0;
+}
+
+.offline-passcode-form {
+    display: grid;
+    gap: 1rem;
+    margin-top: 1.15rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+}
+
+.offline-passcode-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    align-items: start;
+    gap: .8rem 1rem;
+}
+
+.offline-passcode-fields input {
+    min-height: 2.75rem;
+}
+
+#offline-passcode-hint {
+    color: var(--muted);
+    font-size: .8rem;
+    font-weight: 400;
+}
+
+.offline-passcode-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem 1rem;
+}
+
+.offline-passcode-actions .offline-passcode-status {
+    margin: 0;
+    font-size: .9rem;
+}
+
+.offline-passcode-status:empty {
+    position: absolute;
+}
+
+.offline-passcode-status:not(:empty) {
+    color: var(--green);
+}
+
+.offline-passcode-status.error {
+    color: var(--red);
+}
+
+[data-offline-lock] {
+    width: min(100%, 28rem);
+    margin: clamp(.5rem, 4vh, 2.5rem) auto 0;
+    padding: clamp(1rem, 4vw, 1.65rem);
+}
+
+.offline-lock-heading {
+    display: flex;
+    align-items: center;
+    gap: .7rem;
+}
+
+.offline-lock-heading h1 {
+    font-size: clamp(1.45rem, 6vw, 2rem);
+    letter-spacing: -.035em;
+}
+
+[data-offline-lock] > p {
+    margin: .75rem 0 0;
+    font-size: .925rem;
+}
+
+[data-offline-unlock] {
+    gap: .8rem;
+    margin-top: 1rem;
+}
+
+[data-offline-unlock] input,
+[data-offline-unlock] button {
+    min-height: 2.85rem;
+    font-size: 1rem;
+}
+
+[data-offline-unlock][hidden] { display: none; }
+
+[data-offline-lock] > [data-offline-lock-message] {
+    padding: .7rem .85rem;
+    border-inline-start: 3px solid currentColor;
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+}
+
+[data-offline-lock-message]:not(.error) {
+    background: #393321;
+    color: var(--yellow);
+}
+
+@media (max-width: 480px) {
+    .offline-passcode-actions button {
+        width: 100%;
+    }
+}
 

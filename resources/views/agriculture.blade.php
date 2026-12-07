@@ -85,7 +85,19 @@
                 @endif
             @endforeach
         </nav>
-        <div class="account"><span class="avatar">{{ mb_strtoupper(mb_substr($user->name, 0, 1)) }}</span><div><strong>{{ $user->name }}</strong><small>{{ $isHead ? 'Agriculture Head' : ($modules[$user->sector][0] ?? 'Employee') }}</small></div></div>
+        <details class="account-menu">
+            <summary class="account">
+                <span class="avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr($user->name, 0, 1)) }}</span>
+                <span>
+                    <strong>{{ $user->name }}</strong>
+                    <small>{{ $isHead ? 'Agriculture Head' : ($modules[$user->sector][0] ?? 'Employee') }}</small>
+                </span>
+            </summary>
+            <button class="secondary account-menu-option" type="button" data-open="offline-passcode-settings" aria-haspopup="dialog">
+                <span class="passcode-icon" aria-hidden="true"></span>
+                <span data-offline-passcode-reset-label="Reset offline passcode">Set offline passcode</span>
+            </button>
+        </details>
         <form class="logout" method="post" action="{{ route('logout') }}" data-auth-form>@csrf <button class="quiet">Sign out</button></form>
     </aside>
     <main>
@@ -146,7 +158,6 @@
                             $export = $period + ['sector' => $selected];
                         @endphp
                         <a class="button secondary" href="{{ route('reports', $export + ['format' => 'pdf']) }}">Download PDF</a>
-                        <a class="button secondary" href="{{ route('reports', $export + ['format' => 'docx']) }}">Download DOCX</a>
                     @endif
                 </form>
                 @if ($report)
@@ -223,9 +234,9 @@
                         <h2>{{ $modules[$sector][0] }} Records</h2>
                     @endif
                     @if ($sector === 'corn')
-                        <a class="button secondary" href="{{ route('sector', ['sector' => 'corn', 'month' => $plantingMonth->format('Y-m'), 'q' => $search, 'format' => 'xlsx']) }}">Download Excel</a>
+                        <a class="button secondary" href="{{ route('sector', ['sector' => 'corn', 'month' => $plantingMonth->format('Y-m'), 'q' => $search, 'format' => 'pdf']) }}">Download PDF</a>
                     @elseif ($tilapiaRegister)
-                        <a class="button secondary" href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia', 'q' => $search, 'format' => 'xlsx']) }}">Download Excel</a>
+                        <a class="button secondary" href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia', 'q' => $search, 'format' => 'pdf']) }}">Download PDF</a>
                     @endif
                     <form class="filters" method="get">
                         @if ($financialReport)<input type="hidden" name="report" value="financial">@endif
@@ -430,6 +441,9 @@
     <p><a href="{{ route('offline.workspace') }}">Open offline workspace</a> <span data-offline-status></span></p>
     <div data-sync-items></div>
     <div class="dialog-actions"><button type="button" class="secondary" data-close>Close</button><button type="button" data-retry>Sync now</button></div>
+</dialog>
+<dialog id="offline-passcode-settings" class="offline-passcode-dialog" aria-labelledby="offline-setup-heading">
+    @include('agriculture-offline-passcode', ['showClose' => true])
 </dialog>
 <div class="toast" role="status" hidden></div>
 @include('agriculture-auth-loading', ['message' => 'Signing out…'])
