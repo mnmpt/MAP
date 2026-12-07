@@ -278,6 +278,10 @@
                     @else
                     @php
                         $recordColumns = $modules[$sector][3];
+                        $showRecordDate = !$monthlyAccomplished && $sector !== 'fertilizer';
+                        if ($sector === 'fertilizer') {
+                            $recordColumns = ['collected_at' => $recordColumns['collected_at']] + $recordColumns;
+                        }
                         if ($livestockRegister !== null) {
                             $recordColumns = $livestockRegisters[$livestockRegister][1];
                             if (!$canWrite) {
@@ -324,7 +328,7 @@
                     @endphp
                     <div class="table-wrap" tabindex="0" role="region" aria-label="{{ $title }} records"><table>
                         <thead><tr>
-                            @unless ($monthlyAccomplished)<th>{{ $poultryTotals !== null ? 'No.' : 'Date' }}</th>@endunless
+                            @if ($showRecordDate)<th>{{ $poultryTotals !== null ? 'No.' : 'Date' }}</th>@endif
                             @foreach ($recordColumns as $key => [$label])
                                 <th>{{ $label }}@if ($sector === 'high-value-crops' && $key === 'frequency')<br><small>(Monthly)</small>@endif</th>
                             @endforeach
@@ -336,7 +340,7 @@
                                 $values = json_decode($entry->details, true);
                                 $canManageEntry = $canManageRecords && (int) $entry->user_id === (int) auth()->id();
                             @endphp
-                            <tr data-record-id="{{ $entry->id }}">@unless ($monthlyAccomplished)<td>{{ $poultryTotals !== null ? $records->firstItem() + $loop->index : $entry->record_date }}</td>@endunless
+                            <tr data-record-id="{{ $entry->id }}">@if ($showRecordDate)<td>{{ $poultryTotals !== null ? $records->firstItem() + $loop->index : $entry->record_date }}</td>@endif
                             @foreach ($recordColumns as $key => [$label])
                                 <td>{{ match (true) {
                                     $sector === 'high-value-crops' && $key === 'crop' => $cropLabels[$values[$key]] ?? '—',
@@ -358,7 +362,7 @@
                                     </form>
                                 </div>@endif</td>
                             @endif</tr>
-                        @empty <tr><td colspan="{{ count($recordColumns) + (int) $canManageRecords + (int) !$monthlyAccomplished }}" class="empty">No records found.</td></tr>
+                        @empty <tr><td colspan="{{ count($recordColumns) + (int) $canManageRecords + (int) $showRecordDate }}" class="empty">No records found.</td></tr>
                         @endforelse
                         </tbody>
                         @if ($poultryTotals !== null)

@@ -441,7 +441,7 @@ class AgricultureController extends Controller
                     'date' => substr($details['unloaded_at'], 0, 10),
                     'sector' => 'livestock',
                     'barangay' => $barangay,
-                    'service' => 'Livestock unloading / harvest',
+                    'service' => 'Livestock harvest',
                 ];
             }
         }
@@ -638,7 +638,8 @@ class AgricultureController extends Controller
         if ($submission) {
             $rules['submission_id'] = 'required|uuid';
         }
-        $data = Validator::make($input, $rules)->validate();
+        $attributes = $sector === 'livestock' ? ['unloaded_at' => 'harvest time'] : [];
+        $data = Validator::make($input, $rules, [], $attributes)->validate();
         if ($sector === 'vaccine' && strcasecmp(trim($data['vaccine']), 'rabies') === 0) {
             $data['vaccine'] = 'Anti-Rabies';
         }
@@ -819,16 +820,12 @@ class AgricultureController extends Controller
                 }
             }
             if ($sector === 'fisheries') {
-                $transportRecords = $details->filter(fn (array $record): bool => isset($record['fingerlings_loaded'], $record['fingerlings_unloaded']));
-                $loaded = $transportRecords->sum('fingerlings_loaded');
-                $unloaded = $transportRecords->sum('fingerlings_unloaded');
+                $loaded = (int) $details->sum('fingerlings_loaded');
                 $charts['fingerling-transport'] = [
                     'sector' => $sector,
-                    'title' => 'Fingerlings loaded and unloaded (%)',
-                    'unit' => '%',
-                    'values' => $loaded > 0 ? ['Loaded' => 100, 'Unloaded' => round($unloaded / $loaded * 100, 2)] : [],
-                    'loaded' => $loaded,
-                    'unloaded' => $unloaded,
+                    'title' => 'Fingerlings loaded',
+                    'unit' => 'fingerlings',
+                    'values' => $loaded > 0 ? ['Loaded' => $loaded] : [],
                 ];
             }
             if ($sector === 'livestock') {
@@ -1006,7 +1003,7 @@ class AgricultureController extends Controller
     {
         $columns = ['Date', 'Address (Barangay)', 'Name'];
         if ($canWrite) {
-            array_push($columns, 'Gender (M)', 'Gender (F)', 'Date of Birth', 'Age at transaction (days)');
+            array_push($columns, 'Gender (M)', 'Gender (F)');
         }
         array_push($columns, 'Fingerlings added', 'Deaths', 'Fingerlings sold');
         if ($canWrite) {
@@ -1023,14 +1020,10 @@ class AgricultureController extends Controller
             $row = [$record->record_date, $details['area'] ?? '', $details['name'] ?? ''];
             if ($canWrite) {
                 $gender = $details['gender'] ?? '';
-                $birthDate = $details['birth_date'] ?? null;
-                $age = $birthDate === null ? '' : Carbon::parse($birthDate)->diff(Carbon::parse($record->record_date))->days;
                 array_push(
                     $row,
                     $gender === 'M' ? 'M' : '',
                     $gender === 'F' ? 'F' : '',
-                    $birthDate === null ? '' : Carbon::parse($birthDate)->format('m/d/Y'),
-                    $age,
                 );
             }
             $transaction = $details['transaction'] ?? null;
@@ -1058,7 +1051,7 @@ class AgricultureController extends Controller
             ['Department of Agriculture Bureau of Fisheries and Aquatic Resources', 'PROVINCIAL TILAPIA NURSERY AND HATCHERY', 'Bansalan, Davao del Sur', 'TILAPIA FINGERLINGS DISPERSAL AND SOLD'],
             $columns,
             $rows,
-            $canWrite ? [14, 20, 26, 10, 10, 16, 10, 14, 10, 14, 8, 8, 8, 8, 8, 11, 14, 22] : [14, 20, 26, 16, 10, 16, 11, 14],
+            $canWrite ? [14, 20, 26, 10, 10, 14, 10, 14, 8, 8, 8, 8, 8, 11, 14, 22] : [14, 20, 26, 16, 10, 16, 11, 14],
             footer: 'Prepared by: ___________________________',
         );
     }

@@ -2,7 +2,7 @@
     <table class="tilapia-register">
         <thead><tr>
             <th>Date</th><th>Barangay</th><th>Farmer</th>
-            @if ($canWrite)<th>Gender</th><th>Date of birth</th><th>Age at transaction<br>(days)</th>@endif
+            @if ($canWrite)<th>Gender</th>@endif
             <th>Fingerlings added</th><th>Deaths</th><th>Fingerlings sold</th>
             @if ($canWrite)<th>IPs</th><th>4Ps</th><th>PWD</th><th>OSY</th><th>Elderly</th>@endif
             <th>Area (sq. m.)</th><th>Fingerlings received</th>
@@ -13,15 +13,13 @@
             @forelse ($records as $entry)
                 @php
                     $details = json_decode($entry->details, true);
-                    $birthDate = $details['birth_date'] ?? null;
                     $transaction = $details['transaction'] ?? null;
                     $canManageEntry = $canManageRecords && (int) $entry->user_id === (int) auth()->id();
                 @endphp
                 <tr data-record-id="{{ $entry->id }}">
                     <td>{{ $entry->record_date }}</td><td>{{ $details['area'] }}</td><th scope="row">{{ $details['name'] }}</th>
                     @if ($canWrite)
-                        <td>{{ $details['gender'] ?? '—' }}</td><td>{{ $birthDate ?? '—' }}</td>
-                        <td>{{ $birthDate ? Illuminate\Support\Carbon::parse($birthDate)->diff(Illuminate\Support\Carbon::parse($entry->record_date))->days : '—' }}</td>
+                        <td>{{ $details['gender'] ?? '—' }}</td>
                     @endif
                     <td>{{ $transaction === 'Dispersal' ? number_format($details['quantity']) : 0 }}</td>
                     <td>{{ number_format($details['deaths'] ?? 0) }}</td>
@@ -48,7 +46,7 @@
                     @endif
                 </tr>
             @empty
-                <tr><td class="empty" colspan="{{ ($canWrite ? 17 : 8) + (int) $canManageRecords }}">No tilapia records found.</td></tr>
+                <tr><td class="empty" colspan="{{ ($canWrite ? 15 : 8) + (int) $canManageRecords }}">No tilapia records found.</td></tr>
             @endforelse
         </tbody>
     </table>

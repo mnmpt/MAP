@@ -16,7 +16,6 @@
 <label>Area (sq. m.) <input name="area_sqm" type="number" min="0" max="1000000000000" step="any" value="{{ isset($details['hectares']) ? $details['hectares'] * 10000 : '' }}" required></label>
 <label>Number of fingerlings <input name="quantity" type="number" min="1" max="100000000" value="{{ $details['quantity'] ?? '' }}" required></label>
 <label>Fingerlings loaded <input name="fingerlings_loaded" type="number" min="1" max="100000000" value="{{ $details['fingerlings_loaded'] ?? '' }}"></label>
-<label>Fingerlings unloaded <input name="fingerlings_unloaded" type="number" min="0" max="100000000" value="{{ $details['fingerlings_unloaded'] ?? '' }}"></label>
 <label>Deaths <input name="deaths" type="number" min="0" max="100000000" value="{{ $details['deaths'] ?? 0 }}"></label>
 <label>Gender
     <select name="gender">
@@ -25,7 +24,6 @@
         <option value="F" @selected(($details['gender'] ?? '') === 'F')>Female</option>
     </select>
 </label>
-<label>Date of birth <input name="birth_date" type="date" value="{{ $details['birth_date'] ?? '' }}"></label>
 <fieldset class="tilapia-flags">
     <legend>Beneficiary categories</legend>
     @foreach (['ips' => 'IPs', 'four_ps' => '4Ps', 'pwd' => 'PWD', 'osy' => 'OSY', 'elderly' => 'Elderly'] as $key => $label)
