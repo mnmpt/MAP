@@ -83,16 +83,30 @@ class AgricultureTest extends TestCase
         foreach (['rice' => 'Rice Production', 'corn' => 'Corn Program'] as $sector => $label) {
             $this->actingAs(User::factory()->create(['sector' => $sector]))
                 ->get('/sector/'.$sector)->assertOk()
-                ->assertSeeTextInOrder([$label, 'Fertilizer / Abuno']);
+                ->assertSeeTextInOrder([$label, 'Fertilizer / Abuno'])
+                ->assertDontSee('Fertilized (plants)');
             $this->get('/sector/fertilizer')->assertOk()->assertSee('New record')->assertDontSee('Edit record');
             $this->get('/offline')->assertOk()->assertSee('data-draft-form="fertilizer"', false);
             $submission = Str::uuid()->toString();
             $this->postJson('/sector/fertilizer', [
                 'submission_id' => $submission, 'record_date' => '2026-11-26',
-                'name' => 'Example farmer', 'area' => 'North', 'type' => 'Compost', 'quantity' => 3, 'status' => 'Pending',
+                'name' => 'Example farmer', 'area' => 'North', 'type' => 'Complete', 'quantity' => 5, 'bags_collected' => 0,
+                'crop_type' => ucfirst($sector), 'fertilized_count' => 120, 'unfertilized_count' => 0,
             ])->assertOk();
             $record = DB::table('agriculture_records')->where('submission_id', $submission)->first();
-            $this->patchJson('/sector/fertilizer/'.$record->id)->assertForbidden();
+            $details = json_decode($record->details, true, 512, JSON_THROW_ON_ERROR);
+            $this->assertSame(ucfirst($sector), $details['crop_type']);
+            $this->assertSame(120, $details['fertilized_count']);
+            $this->assertSame(0, $details['unfertilized_count']);
+            $this->get('/sector/fertilizer?year=2026')->assertOk()
+                ->assertSeeTextInOrder(['Fertilized (plants)', 'Not fertilized (plants)', 'Example farmer', ucfirst($sector), '120', '0']);
+            $this->patchJson('/sector/fertilizer/'.$record->id, array_replace($details, [
+                'record_date' => $record->record_date,
+                'revision' => $record->updated_at,
+                'unfertilized_count' => 15,
+            ]))->assertOk();
+            $this->get('/sector/fertilizer?year=2026')->assertOk()
+                ->assertSeeTextInOrder(['Example farmer', ucfirst($sector), '120', '15']);
         }
     }
 
@@ -164,16 +178,30 @@ class AgricultureTest extends TestCase
         $other = User::factory()->create(['sector' => 'corn']);
         $path = '/sector/livestock';
         $report = $path.'?register=vaccination&month=2026-11';
-        $this->actingAs($staff)->postJson($path, [
-            'submission_id' => Str::uuid()->toString(), 'register' => 'vaccination',
+        $vaccination = [
+            'register' => 'vaccination',
             'record_date' => '2026-11-13', 'area' => 'North', 'first_name' => 'Mila', 'last_name' => 'Reyes',
             'species' => 'Dog', 'disease' => 'Rabies', 'vaccine_type' => 'Inactivated', 'contact' => '09123456789',
-        ])->assertOk();
-        $this->get($report)->assertOk()->assertSee('Vaccination Report')->assertSee('Mila')->assertSee('09123456789');
+        ];
+        $this->actingAs($staff);
+        foreach ([['Inactivated', '2026-11-13'], ['inactivated', '2026-11-14'], ['Recombinant', '2026-11-15'], ['Other', '2026-09-30']] as [$type, $date]) {
+            $this->postJson($path, array_replace($vaccination, [
+                'submission_id' => Str::uuid()->toString(), 'vaccine_type' => $type, 'record_date' => $date,
+            ]))->assertOk();
+        }
+        $this->get($report)->assertOk()->assertSee('Vaccination Report')->assertSee('Mila')->assertSee('09123456789')
+            ->assertDontSee('Livestock vaccinations by vaccine type');
         $this->get($path.'?register=vaccination&month=2026-10')->assertOk()->assertDontSee('Mila');
+        $statistics = '/reports?year=2026&quarter=4';
+        $this->get($statistics)->assertOk()
+            ->assertSee('Livestock mortality rate by loading month')->assertSee('Livestock vaccinations by vaccine type')
+            ->assertSeeInOrder(['id="report-sector-livestock"', 'id="chart-livestock"', 'id="chart-vaccine-types"', 'id="report-sector-vaccine"', 'id="chart-vaccine"'], false)
+            ->assertViewHas('charts', fn (array $charts): bool => $charts['vaccine-types']['values'] === ['Inactivated' => 2, 'Recombinant' => 1])
+            ->assertDontSee('09123456789');
         $this->get('/farmers/directory')->assertOk()->assertSee('Mila Reyes')
             ->assertSee('Animal vaccination')->assertDontSee('09123456789');
         $this->actingAs($other)->get($report)->assertForbidden();
+        $this->get($statistics)->assertOk()->assertDontSee('Livestock vaccinations by vaccine type');
         DB::table('sector_requests')->insert(['user_id' => $other->id, 'sector' => 'livestock', 'status' => 'approved', 'reason' => 'Review report']);
         $this->get($report)->assertOk()->assertSee('Mila')->assertDontSee('09123456789');
     }
@@ -225,26 +253,43 @@ class AgricultureTest extends TestCase
             'frequency' => 2, 'quantity' => 100, 'price' => 10.50, 'expenses' => 200, 'remarks' => 'Harvest verified',
         ];
         foreach (['banana' => 'Saba', 'cacao' => 'Criollo', 'vegetable' => 'Okra'] as $crop => $commodity) {
-            $this->postJson($path, $base + [
+            $this->postJson($path, array_replace($base, [
                 'submission_id' => Str::uuid()->toString(), 'crop' => $crop,
                 'commodity' => $commodity, 'name' => 'Farmer '.$commodity, 'expansion' => 0.25,
-            ])->assertOk();
+                'frequency' => $crop === 'banana' ? 'Monthly' : 2,
+                'vegetable_type' => $crop === 'vegetable' ? 'Fruit vegetable' : null,
+                'quantity' => ['banana' => 100, 'cacao' => 80, 'vegetable' => 60][$crop],
+            ]))->assertOk();
         }
 
         $this->get($path.'?crop=banana&month=2026-11&barangay=North')->assertOk()
             ->assertSee('Vegetable Production Report')->assertSee('Cacao Production Report')->assertSee('Banana Production Report')
             ->assertSee('Farmer Saba')->assertDontSee('Farmer Criollo')->assertDontSee('Farmer Okra')
-            ->assertSee('Expansion (ha)')->assertSee('1,050.00')->assertSee('850.00')
+            ->assertSee('<td>Monthly</td>', false)
+            ->assertSee('Expansion (ha)')->assertDontSee('<td>1,050.00</td>', false)
             ->assertSeeTextInOrder(['New Banana production record', 'Variety of Banana', 'Expansion (ha)', 'Gross income (PHP)', 'Expenses (PHP)', 'Net income (PHP)']);
         $this->get($path.'?crop=cacao&month=2026-11')->assertOk()->assertSee('Farmer Criollo')->assertDontSee('Expansion (ha)')
             ->assertSeeTextInOrder(['New Cacao production record', 'Variety of Cacao']);
         $this->get($path.'?crop=vegetable&month=2026-11')->assertOk()->assertSee('Farmer Okra')->assertDontSee('Expansion (ha)')
-            ->assertSeeTextInOrder(['New Vegetable production record', 'Commodity']);
+            ->assertSee('<th>Vegetable type</th>', false)->assertSee('<td>Fruit vegetable</td>', false)
+            ->assertSeeTextInOrder(['New Vegetable production record', 'Commodity', 'Vegetable type']);
         $this->get($path.'?crop=banana&month=2026-10')->assertOk()->assertDontSee('Farmer Saba');
         $this->get($path.'?crop=banana&month=2026-11&barangay=South')->assertOk()->assertDontSee('Farmer Saba');
         $this->get($path.'?report=monthly-accomplished&month=2026-11&barangay=North')->assertOk()
             ->assertSee('Monthly Accomplished Report')->assertSee('Farmer Saba')->assertSee('Farmer Criollo')->assertSee('Farmer Okra')
-            ->assertSee('Harvest verified')->assertSee('Price per kilo (PHP)')->assertDontSee('Gross income');
+            ->assertSee('Harvest verified')->assertDontSee('<td>1,050.00</td>', false);
+        $this->get($path.'?report=financial&year=2026&quarter=4')->assertOk()
+            ->assertSee('Financial Records')->assertDontSee('New record')
+            ->assertSeeTextInOrder(['Price per kilogram (PHP)', 'Gross income (PHP)', 'Expenses (PHP)', 'Net income (PHP)'])
+            ->assertSeeInOrder(['<td>10.50</td>', '<td>1,050.00</td>', '<td>200.00</td>', '<td>850.00</td>'], false);
+        $this->get($path.'?report=financial&year=2026&quarter=3')->assertOk()
+            ->assertDontSee('Farmer Saba')->assertDontSee('<td>1,050.00</td>', false);
+        $this->get('/reports?sector=high-value-crops&year=2026&quarter=4')->assertOk()
+            ->assertSeeInOrder(['id="report-sector-high-value-crops"', 'Vegetable production by month', 'Cacao production by month', 'Banana production by month'], false)
+            ->assertViewHas('charts', fn (array $charts): bool => $charts['production-vegetable']['values'] === ['Oct' => null, 'Nov' => 60.0, 'Dec' => null]
+                && $charts['production-cacao']['values']['Nov'] === 80.0
+                && $charts['production-banana']['values']['Nov'] === 100.0
+                && $charts['top-barangays-high-value-crops']['values'] === ['North' => 240.0]);
         $this->get($path.'?report=monthly-accomplished&month=2026-10')->assertOk()->assertDontSee('Farmer Saba');
         $this->get($path.'?report=monthly-accomplished&month=2026-11&barangay=South')->assertOk()->assertDontSee('Farmer Saba');
     }
@@ -279,6 +324,30 @@ class AgricultureTest extends TestCase
         DB::table('sector_requests')->insert(['user_id' => $other->id, 'sector' => 'fisheries', 'status' => 'approved', 'reason' => 'Review records']);
         $this->get('/sector/fisheries?register=tilapia')->assertOk()->assertSee('Test Tilapia Farmer')
             ->assertDontSee('1987-01-01')->assertDontSee('Private acknowledgment ID');
+    }
+
+    public function test_statistical_reports_compare_fingerling_loading_and_unloading(): void
+    {
+        $this->actingAs(User::factory()->create(['sector' => 'fisheries']));
+        $record = [
+            'record_date' => '2026-11-26', 'name' => 'Example farmer', 'area' => 'North',
+            'species' => 'Tilapia', 'transaction' => 'Dispersal', 'quantity' => 80, 'area_sqm' => 250,
+        ];
+        $this->postJson('/sector/fisheries', $record + [
+            'submission_id' => Str::uuid()->toString(), 'fingerlings_loaded' => 100, 'fingerlings_unloaded' => 101,
+        ])->assertUnprocessable()->assertJsonValidationErrors('fingerlings_unloaded');
+
+        foreach ([[100, 80], [300, 270], [null, null]] as [$loaded, $unloaded]) {
+            $this->postJson('/sector/fisheries', $record + [
+                'submission_id' => Str::uuid()->toString(), 'fingerlings_loaded' => $loaded, 'fingerlings_unloaded' => $unloaded,
+            ])->assertOk();
+        }
+
+        $this->get('/reports?sector=fisheries&year=2026&quarter=4')->assertOk()
+            ->assertSeeInOrder(['id="report-sector-fisheries"', 'Fingerlings loaded and unloaded (%)', '350 of 400 loaded fingerlings were unloaded.'], false)
+            ->assertViewHas('charts', fn (array $charts): bool => $charts['fingerling-transport']['values'] === ['Loaded' => 100, 'Unloaded' => 87.5]);
+        $this->get('/reports?sector=fisheries&year=2026&quarter=3')->assertOk()
+            ->assertSee('No loading and unloading counts recorded for this period.');
     }
 
     public function test_farmer_directory_combines_allowed_services_and_keeps_private_fields_out_of_its_html(): void
@@ -392,6 +461,8 @@ class AgricultureTest extends TestCase
             'species' => 'Chicken',
             'loaded' => 50,
             'deaths' => 5,
+            'farmer_name' => 'Example farmer',
+            'area' => 'North',
         ];
 
         $this->postJson('/sector/livestock', $batch + ['harvested' => 49])->assertUnprocessable();
@@ -406,8 +477,50 @@ class AgricultureTest extends TestCase
             'harvested' => 45,
         ])->assertOk();
         $this->get('/sector/livestock?year=2026&quarter=2')->assertOk()->assertSee('10%')->assertSee('Batch A');
+        $this->get('/reports?sector=livestock&year=2026&quarter=2')->assertOk()
+            ->assertViewHas('charts', fn (array $charts): bool => $charts['top-barangays-livestock']['unit'] === 'animals'
+                && $charts['top-barangays-livestock']['values'] === ['North' => 45]);
         $this->get('/reports?year=2026&quarter=2&format=pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->get('/reports?year=2026&quarter=2&format=docx')->assertOk()->assertDownload('agriculture-report.docx');
+    }
+
+    public function test_statistical_reports_compare_livestock_deaths_by_cause(): void
+    {
+        $this->actingAs(User::factory()->create(['sector' => 'livestock']));
+        foreach ([['Heat stress', 3], ['heat stress', 2], ['Injury', 1], [null, 2], ['Other', 0]] as [$cause, $deaths]) {
+            $this->postJson('/sector/livestock', [
+                'submission_id' => Str::uuid()->toString(), 'record_date' => '2026-05-01',
+                'name' => 'Test batch', 'species' => 'Chicken', 'loaded' => 10,
+                'deaths' => $deaths, 'cause_of_death' => $cause,
+            ])->assertOk();
+        }
+
+        $this->get('/reports?sector=livestock&year=2026&quarter=2')->assertOk()
+            ->assertSeeInOrder(['id="report-sector-livestock"', 'Livestock deaths by cause', 'Total deaths'], false)
+            ->assertViewHas('charts', fn (array $charts): bool => $charts['deaths-by-cause']['values'] === [
+                'Heat Stress' => 5, 'Unspecified' => 2, 'Injury' => 1,
+            ]);
+        $this->get('/reports?sector=livestock&year=2026&quarter=3')->assertOk()
+            ->assertSee('No deaths recorded for this period.');
+    }
+
+    public function test_statistical_reports_rank_the_top_three_barangays_in_each_sector(): void
+    {
+        $this->actingAs(User::factory()->create(['sector' => 'rice']));
+        $csv = "source_id,record_date,name,area,hectares,quantity\n"
+            ."a,2026-05-01,Farm A,North,1,20\nb,2026-05-01,Farm B,north,1,125\n"
+            ."c,2026-05-01,Farm C,South,1,90\nd,2026-05-01,Farm D,East,1,200\n"
+            ."e,2026-08-01,Farm E,Outside,1,500\nf,2026-05-01,Farm F,West,1,50\n";
+        $this->post('/rice/import', ['csv' => UploadedFile::fake()->createWithContent('rice.csv', $csv)])->assertSessionHasNoErrors();
+
+        $this->get('/reports?sector=rice&year=2026&quarter=2')->assertOk()
+            ->assertSeeInOrder(['id="report-sector-rice"', 'Most Highest Harvest Barangay', 'East', 'North', 'South'], false)
+            ->assertViewHas('charts', fn (array $charts): bool => $charts['top-barangays-rice']['values'] === ['East' => 200.0, 'North' => 145.0, 'South' => 90.0]);
+
+        $response = $this->actingAs(User::factory()->create(['sector' => 'head']))->get('/reports?year=2026&quarter=2')->assertOk();
+        foreach (array_keys(config('agriculture')) as $sector) {
+            $response->assertSeeInOrder(['id="report-sector-'.$sector.'"', 'id="chart-top-barangays-'.$sector.'"', 'Most Highest Harvest Barangay'], false);
+        }
     }
 
     public function test_imported_rice_harvests_update_by_source_and_show_period_change(): void
@@ -421,5 +534,8 @@ class AgricultureTest extends TestCase
         $this->post('/rice/import', ['csv' => UploadedFile::fake()->createWithContent('rice.csv', $update)])->assertSessionHasNoErrors();
         $this->assertDatabaseCount('agriculture_records', 2);
         $this->get('/sector/rice?year=2026&quarter=2')->assertOk()->assertSee('Increased by 60.00 kg');
+        $this->get('/reports?sector=rice&year=2026&quarter=2')->assertOk()
+            ->assertSeeInOrder(['id="report-sector-rice"', 'class="report-charts"', 'Rice harvest by month', 'Rice harvest comparison', 'Increased by 60.00 kg', 'class="cards"'], false)
+            ->assertDontSee('id="report-sector-livestock"', false);
     }
 }

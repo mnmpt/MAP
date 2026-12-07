@@ -10,6 +10,7 @@
     $livestockRegisters = $modules['livestock'][4];
     $crop = $crop ?? null;
     $monthlyAccomplished = $monthlyAccomplished ?? false;
+    $financialReport = $financialReport ?? false;
     $cropLabels = $modules['high-value-crops'][4];
     $sectorBannerIcon = isset($sector) ? match ($sector) {
         'high-value-crops' => match ($crop ?? null) {
@@ -59,7 +60,7 @@
                 <a @class([
                     'subnav' => $key === 'vaccine',
                     'subnav-nested' => $key === 'vaccine',
-                    'active' => ($sector ?? null) === $key && !$tilapiaRegister && $livestockRegister === null && $crop === null && !$monthlyAccomplished,
+                    'active' => ($sector ?? null) === $key && !$tilapiaRegister && $livestockRegister === null && $crop === null && !$monthlyAccomplished && !$financialReport,
                 ]) href="{{ route('sector', $key) }}"><span aria-hidden="true">{{ $icon }}</span>{{ $key === 'vaccine' ? 'Pet Vaccination' : $label }}</a>
                 @if ($key === 'fisheries')
                     <a @class(['subnav', 'active' => $tilapiaRegister]) href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia']) }}">Tilapia Dispersal</a>
@@ -77,6 +78,7 @@
                         <a @class(['subnav', 'active' => $crop === $cropKey && !$monthlyAccomplished]) href="{{ route('sector', ['sector' => $key, 'crop' => $cropKey]) }}">{{ $cropLabel }} Production Report</a>
                     @endforeach
                     <a @class(['subnav', 'active' => $monthlyAccomplished]) href="{{ route('sector', ['sector' => $key, 'report' => 'monthly-accomplished']) }}">Monthly Accomplished Report</a>
+                    <a @class(['subnav', 'active' => $financialReport]) href="{{ route('sector', ['sector' => $key, 'report' => 'financial']) }}">Financial Records</a>
                 @endif
                 @if (in_array($key, ['rice', 'corn'], true) && isset($visible['fertilizer']))
                     <a @class(['subnav', 'active' => ($sector ?? null) === 'fertilizer' && request()->query('from') === $key]) href="{{ route('sector', ['sector' => 'fertilizer', 'from' => $key]) }}">Fertilizer / Abuno</a>
@@ -122,6 +124,10 @@
 
             @unless ($access || $directory || $tilapiaRegister || $livestockRegister !== null || $crop !== null || $monthlyAccomplished)
                 <form class="filters" method="get">
+                    @if ($financialReport)
+                        <input type="hidden" name="report" value="financial">
+                        @if ($search !== '')<input type="hidden" name="q" value="{{ $search }}">@endif
+                    @endif
                     @if (($sector ?? null) === 'fertilizer' && in_array(request()->query('from'), ['rice', 'corn'], true))
                         <input type="hidden" name="from" value="{{ request()->query('from') }}">
                     @endif
@@ -145,7 +151,14 @@
                 </form>
                 @if ($report)
                     <h2>{{ $reportTitle }}</h2>
-                    @include('agriculture-report-charts')
+                    <div class="report-sectors">
+                        @foreach (collect($charts)->groupBy(fn (array $chart, string $key) => $chart['sector'] ?? $key, preserveKeys: true) as $chartSector => $sectorCharts)
+                            <section class="report-sector" aria-labelledby="report-sector-{{ $chartSector }}">
+                                <h3 id="report-sector-{{ $chartSector }}">{{ $modules[$chartSector][0] }}</h3>
+                                @include('agriculture-report-charts', ['charts' => $sectorCharts])
+                            </section>
+                        @endforeach
+                    </div>
                 @endif
                 @if (isset($sector))
                     <div class="metric-grid">
@@ -172,22 +185,8 @@
                     </div>
                 @endif
 
-                @if (isset($summary['rice']))
-                    @php
-                        $currentRice = $summary['rice']['Harvest (kg)'];
-                    @endphp
-                    <section class="panel trend">
-                        <h2>Rice harvest comparison</h2>
-                        @if ($previous !== null && $summary['rice']['Records'] > 0)
-                            @php
-                                $change = round($currentRice - $previous, 2);
-                            @endphp
-                            <p>{{ $change > 0 ? 'Increased' : ($change < 0 ? 'Decreased' : 'No change') }}{{ $change != 0 ? ' by '.number_format(abs($change), 2).' kg' : '' }} compared with the previous {{ $quarter ? 'quarter' : 'year' }}.</p>
-                            @foreach (['Current period' => $currentRice, 'Previous period' => $previous] as $label => $amount)
-                                <div class="bar-row"><span>{{ $label }}</span><meter min="0" max="{{ max(1, $currentRice, $previous) }}" value="{{ $amount }}">{{ $amount }}</meter><strong>{{ number_format($amount, 2) }} kg</strong></div>
-                            @endforeach
-                        @else <p>Record harvests in both periods to see the change.</p>@endif
-                    </section>
+                @if (!$report && isset($summary['rice']))
+                    @include('agriculture-rice-comparison')
                 @endif
             @endunless
 
@@ -216,6 +215,8 @@
                         <div><h2>Tilapia Fingerlings Dispersal and Sales</h2><p>Provincial Tilapia Nursery and Hatchery · Bansalan, Davao del Sur</p></div>
                     @elseif ($monthlyAccomplished)
                         <div><h2>Monthly Accomplished Report</h2><p>Municipality of Sulop, Davao del Sur · {{ $plantingMonth->format('F Y') }} · {{ $barangay ?: 'All barangays' }}</p></div>
+                    @elseif ($financialReport)
+                        <h2>Financial Records</h2>
                     @elseif ($crop !== null)
                         <div><h2>{{ $cropLabels[$crop] }} Production Report</h2><p>{{ $plantingMonth->format('F Y') }} · {{ $barangay ?: 'All barangays' }}</p></div>
                     @else
@@ -227,6 +228,7 @@
                         <a class="button secondary" href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia', 'q' => $search, 'format' => 'xlsx']) }}">Download Excel</a>
                     @endif
                     <form class="filters" method="get">
+                        @if ($financialReport)<input type="hidden" name="report" value="financial">@endif
                         @if ($tilapiaRegister)<input type="hidden" name="register" value="tilapia">@endif
                         @if ($sector === 'farmers')<input type="hidden" name="profiles" value="1">@endif
                         @if ($livestockRegister !== null)
@@ -278,9 +280,16 @@
                             unset($recordColumns['contact'], $recordColumns['area'], $recordColumns['assets']);
                         }
                         if ($sector === 'high-value-crops') {
-                            $expenses = $recordColumns['expenses'];
-                            unset($recordColumns['expenses'], $recordColumns['remarks']);
-                            $recordColumns += ['gross_income' => ['Gross income (PHP)'], 'expenses' => $expenses, 'net_income' => ['Net income (PHP)']];
+                            $financialColumns = [
+                                'price' => $recordColumns['price'],
+                                'gross_income' => ['Gross income (PHP)'],
+                                'expenses' => $recordColumns['expenses'],
+                                'net_income' => ['Net income (PHP)'],
+                            ];
+                            unset($recordColumns['price'], $recordColumns['expenses'], $recordColumns['remarks']);
+                            if ($crop !== 'vegetable') {
+                                unset($recordColumns['vegetable_type']);
+                            }
                             if ($crop !== null) {
                                 unset($recordColumns['crop']);
                                 $recordColumns['commodity'][0] = $modules['high-value-crops'][5][$crop];
@@ -295,13 +304,21 @@
                                 'hectares' => ['Area (ha)'],
                                 'commodity' => ['Commodity'],
                                 'quantity' => ['Total production (kg)'],
-                                'price' => ['Price per kilo (PHP)'],
                                 'remarks' => ['Remarks'],
                             ] + ($barangay === '' ? ['area' => ['Barangay']] : []);
                         }
+                        if ($financialReport) {
+                            $recordColumns = array_intersect_key($recordColumns, array_flip(['name', 'area', 'crop', 'commodity', 'quantity'])) + $financialColumns;
+                        }
                     @endphp
                     <div class="table-wrap" tabindex="0" role="region" aria-label="{{ $title }} records"><table>
-                        <thead><tr>@unless ($monthlyAccomplished)<th>{{ $poultryTotals !== null ? 'No.' : 'Date' }}</th>@endunless @foreach ($recordColumns as [$label])<th>{{ $label }}</th>@endforeach @if ($canManageRecords)<th>Action</th>@endif</tr></thead>
+                        <thead><tr>
+                            @unless ($monthlyAccomplished)<th>{{ $poultryTotals !== null ? 'No.' : 'Date' }}</th>@endunless
+                            @foreach ($recordColumns as $key => [$label])
+                                <th>{{ $label }}@if ($sector === 'high-value-crops' && $key === 'frequency')<br><small>(Monthly)</small>@endif</th>
+                            @endforeach
+                            @if ($canManageRecords)<th>Action</th>@endif
+                        </tr></thead>
                         <tbody>
                         @forelse ($records as $entry)
                             @php
