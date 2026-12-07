@@ -1,0 +1,16 @@
+
+.git
+.github
+.env
+.env.*
+node_modules
+vendor
+public/hot
+public/build
+storage/logs/*
+storage/app/private/*
+storage/app/public/*
+bootstrap/cache/*.php
+database/*.sqlite*
+tests
+.claude
