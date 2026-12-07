@@ -10,14 +10,12 @@
             @if (($summary[$key]['Records'] ?? count($chart['values'])) === 0)
                 <p>{{ match ($key) {
                     'deaths-by-cause' => 'No deaths recorded for this period.',
-                    'fingerling-transport' => 'No loading and unloading counts recorded for this period.',
+                    'fingerling-transport' => 'No fingerling loading counts recorded for this period.',
                     default => 'No records for this period.',
                 } }}</p>
             @else
                 @if ($key === 'deaths-by-cause')
                     <p>Total deaths <strong>{{ number_format(array_sum($chart['values'])) }}</strong></p>
-                @elseif ($key === 'fingerling-transport')
-                    <p>{{ number_format($chart['unloaded']) }} of {{ number_format($chart['loaded']) }} loaded fingerlings were unloaded.</p>
                 @elseif ($key === 'farmers' && $summary[$key]['Farmer types'] > count($chart['values']))
                     <p>Top {{ count($chart['values']) }} types by profile count.</p>
                 @elseif ($key === 'fertilizer')

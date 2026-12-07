@@ -85,7 +85,9 @@ class AgricultureTest extends TestCase
                 ->get('/sector/'.$sector)->assertOk()
                 ->assertSeeTextInOrder([$label, 'Fertilizer / Abuno'])
                 ->assertDontSee('Fertilized (plants)');
-            $this->get('/sector/fertilizer')->assertOk()->assertSee('New record')->assertDontSee('Edit record');
+            $this->get('/sector/fertilizer')->assertOk()->assertSee('New record')->assertDontSee('Edit record')
+                ->assertSeeInOrder(['<th>Collection Date</th>', '<th>Farmer name</th>'], false)
+                ->assertDontSee('<th>Date</th>', false)->assertDontSee('Allocation date');
             $this->get('/offline')->assertOk()->assertSee('data-draft-form="fertilizer"', false);
             $submission = Str::uuid()->toString();
             $this->postJson('/sector/fertilizer', [
@@ -104,9 +106,11 @@ class AgricultureTest extends TestCase
                 'record_date' => $record->record_date,
                 'revision' => $record->updated_at,
                 'unfertilized_count' => 15,
+                'bags_collected' => 5,
+                'collected_at' => '2026-11-25',
             ]))->assertOk();
             $this->get('/sector/fertilizer?year=2026')->assertOk()
-                ->assertSeeTextInOrder(['Example farmer', ucfirst($sector), '120', '15']);
+                ->assertSeeTextInOrder(['2026-11-25', 'Example farmer', ucfirst($sector), '120', '15']);
         }
     }
 
@@ -317,12 +321,13 @@ class AgricultureTest extends TestCase
         ])->assertOk();
         $this->get('/sector/fisheries?register=tilapia')->assertOk()
             ->assertSee('Tilapia Fingerlings Dispersal and Sales')->assertSee('250')
-            ->assertSee('Test Tilapia Farmer')->assertSee('1987-01-01')->assertDontSee('Test Catfish Farmer');
+            ->assertSee('Test Tilapia Farmer')->assertDontSee('Date of birth')->assertDontSee('1987-01-01')
+            ->assertDontSee('Age at transaction')->assertDontSee('Test Catfish Farmer');
         $this->get('/sector/fisheries?register=tilapia&format=pdf')
             ->assertOk()->assertHeader('Content-Type', 'application/pdf')
             ->assertDownload('tilapia-dispersal-and-sold.pdf')
             ->assertSee('TILAPIA FINGERLINGS DISPERSAL AND SOLD')
-            ->assertSee('01/01/1987')->assertDontSee('Test Catfish Farmer');
+            ->assertDontSee('Date of Birth')->assertDontSee('01/01/1987')->assertDontSee('Test Catfish Farmer');
         $this->get('/farmers/directory')->assertOk()->assertSee('Tilapia fingerling sale')->assertDontSee('1987-01-01');
 
         $this->actingAs($other)->get('/sector/fisheries?register=tilapia')->assertForbidden();
@@ -334,28 +339,24 @@ class AgricultureTest extends TestCase
             ->assertDontSee('01/01/1987')->assertDontSee('Signature');
     }
 
-    public function test_statistical_reports_compare_fingerling_loading_and_unloading(): void
+    public function test_statistical_reports_total_loaded_fingerlings(): void
     {
         $this->actingAs(User::factory()->create(['sector' => 'fisheries']));
         $record = [
             'record_date' => '2026-11-26', 'name' => 'Example farmer', 'area' => 'North',
             'species' => 'Tilapia', 'transaction' => 'Dispersal', 'quantity' => 80, 'area_sqm' => 250,
         ];
-        $this->postJson('/sector/fisheries', $record + [
-            'submission_id' => Str::uuid()->toString(), 'fingerlings_loaded' => 100, 'fingerlings_unloaded' => 101,
-        ])->assertUnprocessable()->assertJsonValidationErrors('fingerlings_unloaded');
-
-        foreach ([[100, 80], [300, 270], [null, null]] as [$loaded, $unloaded]) {
+        foreach ([100, 300, null] as $loaded) {
             $this->postJson('/sector/fisheries', $record + [
-                'submission_id' => Str::uuid()->toString(), 'fingerlings_loaded' => $loaded, 'fingerlings_unloaded' => $unloaded,
+                'submission_id' => Str::uuid()->toString(), 'fingerlings_loaded' => $loaded,
             ])->assertOk();
         }
 
         $this->get('/reports?sector=fisheries&year=2026&quarter=4')->assertOk()
-            ->assertSeeInOrder(['id="report-sector-fisheries"', 'Fingerlings loaded and unloaded (%)', '350 of 400 loaded fingerlings were unloaded.'], false)
-            ->assertViewHas('charts', fn (array $charts): bool => $charts['fingerling-transport']['values'] === ['Loaded' => 100, 'Unloaded' => 87.5]);
+            ->assertSeeInOrder(['id="report-sector-fisheries"', 'Fingerlings loaded'], false)
+            ->assertViewHas('charts', fn (array $charts): bool => $charts['fingerling-transport']['values'] === ['Loaded' => 400]);
         $this->get('/reports?sector=fisheries&year=2026&quarter=3')->assertOk()
-            ->assertSee('No loading and unloading counts recorded for this period.');
+            ->assertSee('No fingerling loading counts recorded for this period.');
     }
 
     public function test_farmer_directory_combines_allowed_services_and_keeps_private_fields_out_of_its_html(): void

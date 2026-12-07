@@ -15,14 +15,14 @@ foreach ($cornVarieties as $key => $label) {
 }
 
 return [
-    'livestock' => ['Poultry & Livestock', '🐄', 'Track loading, unloading, harvests and mortality by batch.', [
+    'livestock' => ['Poultry & Livestock', '🐄', 'Track loading, harvests and mortality by batch.', [
         'name' => ['Batch / farm name', 'required|string|max:160'],
         'farmer_name' => ['Farmer name', 'nullable|string|max:160|required_with:area'],
         'area' => ['Farmer barangay', 'nullable|string|max:100|required_with:farmer_name'],
         'species' => ['Animal type', 'required|string|max:100'],
         'loaded' => ['Animals loaded', 'required|integer|min:1|max:100000000'],
-        'unloaded_at' => ['Unloading / harvest time', 'nullable|date_format:Y-m-d\TH:i|after_or_equal:record_date'],
-        'harvested' => ['Animals unloaded / harvested', 'nullable|integer|min:0|lte:loaded'],
+        'unloaded_at' => ['Harvest Time', 'nullable|date_format:Y-m-d\TH:i|after_or_equal:record_date'],
+        'harvested' => ['Animals harvested', 'nullable|integer|min:0|lte:loaded'],
         'deaths' => ['Mortality count', 'required|integer|min:0|lte:loaded'],
         'cause_of_death' => ['Cause of death', 'nullable|string|max:200'],
     ], [
@@ -31,7 +31,6 @@ return [
             'first_name' => ['First name', 'required|string|max:80'],
             'last_name' => ['Last name', 'required|string|max:80'],
             'sex' => ['Client sex', 'nullable|in:M,F'],
-            'birth_date' => ['Birthday', 'nullable|date_format:Y-m-d|before_or_equal:record_date'],
             'contact' => ['Contact number', 'nullable|string|max:40'],
             'species' => ['Species', 'required|string|max:100'],
             'deworming_m' => ['Deworming (male heads)', 'nullable|integer|min:0|max:100000000'],
@@ -49,9 +48,7 @@ return [
             'first_name' => ['Client first name', 'required|string|max:80'],
             'last_name' => ['Client last name', 'required|string|max:80'],
             'sex' => ['Client sex', 'nullable|in:M,F'],
-            'birth_date' => ['Client birthday', 'nullable|date_format:Y-m-d|before_or_equal:record_date'],
             'contact' => ['Contact number', 'nullable|string|max:40'],
-            'address' => ['Client address', 'nullable|string|max:200'],
             'species' => ['Species', 'required|string|max:100'],
             'animal_sex' => ['Animal sex', 'nullable|in:M,F'],
             'animal_age' => ['Animal age (include unit)', 'nullable|string|max:60'],
@@ -88,13 +85,11 @@ return [
         'area' => ['Barangay / area served', 'required|string|max:100'],
         'species' => ['Fingerling species', 'required|string|max:100'],
         'quantity' => ['Fingerlings distributed', 'required|integer|min:1|max:100000000'],
-        'fingerlings_loaded' => ['Fingerlings loaded', 'nullable|required_with:fingerlings_unloaded|integer|min:1|max:100000000'],
-        'fingerlings_unloaded' => ['Fingerlings unloaded', 'nullable|required_with:fingerlings_loaded|integer|min:0|lte:fingerlings_loaded'],
+        'fingerlings_loaded' => ['Fingerlings loaded', 'nullable|integer|min:1|max:100000000'],
         'hectares' => ['Farm area (ha)', 'required|numeric|min:0|max:100000000'],
     ], [
         'transaction' => ['Transaction', 'nullable|in:Dispersal,Sold'],
         'gender' => ['Gender', 'nullable|in:M,F'],
-        'birth_date' => ['Date of birth', 'nullable|date_format:Y-m-d|before_or_equal:record_date'],
         'ips' => ['IPs', 'nullable|in:Yes'],
         'four_ps' => ['4Ps', 'nullable|in:Yes'],
         'pwd' => ['PWD', 'nullable|in:Yes'],
@@ -114,10 +109,10 @@ return [
         'bags_collected' => ['Bags collected', 'required|integer|min:0|max:5'],
         'bags_remaining' => ['Remaining bags', 'nullable|integer|min:0|max:5'],
         'status' => ['Collection status', 'nullable|in:Pending,Collected'],
-        'collected_at' => ['Collection date', 'nullable|date_format:Y-m-d|after_or_equal:record_date'],
+        'collected_at' => ['Collection Date', 'nullable|date_format:Y-m-d'],
     ]],
     'rice' => ['Rice Production', '🌾', 'Consolidate harvest statistics and compare production over time.', [
-        'name' => ['Farm / source reference', 'required|string|max:160'],
+        'name' => ["Farm's name", 'required|string|max:160'],
         'farmer_name' => ['Farmer name (if applicable)', 'nullable|string|max:160'],
         'area' => ['Barangay', 'required|string|max:100'],
         'hectares' => ['Area harvested (ha)', 'required|numeric|gt:0|max:100000000'],

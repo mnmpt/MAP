@@ -16,15 +16,22 @@
         'routine-services' => 'Service date',
         'vaccination' => 'Vaccination date',
         'poultry-farms' => 'Reporting date',
-        default => match ($sector) { 'livestock' => 'Loading date', 'rice' => 'Harvest date', 'corn' => 'Planting date', 'high-value-crops' => 'Production date', 'fertilizer' => 'Allocation date', 'vaccine' => 'Vaccination date', 'fisheries' => 'Distribution date', default => 'Registration date' },
+        default => match ($sector) { 'livestock' => 'Loading date', 'rice' => 'Harvest date', 'corn' => 'Planting date', 'high-value-crops' => 'Production date', 'vaccine' => 'Vaccination date', 'fisheries' => 'Distribution date', default => 'Registration date' },
     };
 @endphp
 @if ($livestockRegister !== null)<input type="hidden" name="register" value="{{ $livestockRegister }}">@endif
-<label>{{ $dateLabel }}
-    <input name="record_date" type="date" value="{{ $entry->record_date ?? ($plantingMonth?->toDateString() ?? $date->toDateString()) }}" required>
-</label>
+@if ($sector === 'fertilizer')
+    <input type="hidden" name="record_date" value="{{ $entry->record_date ?? $date->toDateString() }}">
+    <label>{{ $fields['collected_at'][0] }}
+        <input name="collected_at" type="date" value="{{ $details['collected_at'] ?? '' }}">
+    </label>
+@else
+    <label>{{ $dateLabel }}
+        <input name="record_date" type="date" value="{{ $entry->record_date ?? ($plantingMonth?->toDateString() ?? $date->toDateString()) }}" required>
+    </label>
+@endif
 @foreach ($fields as $key => [$label, $rule])
-    @continue($sector === 'fertilizer' && $key === 'bags_remaining')
+    @continue($sector === 'fertilizer' && in_array($key, ['bags_remaining', 'collected_at'], true))
     @if ($sector === 'high-value-crops' && $key === 'expenses')
         <label>Gross income (PHP) <output class="crop-income" data-crop-gross>—</output></label>
     @endif
@@ -90,11 +97,11 @@
             $key === 'area' && $sector === 'high-value-crops' => $barangay,
             default => '',
         }) }}"
-            type="{{ match(true) { $key === 'unloaded_at' => 'datetime-local', in_array($key, ['collected_at', 'birth_date', 'animal_birth_date'], true) => 'date', str_contains($rule, '|integer') || str_contains($rule, '|numeric') => 'number', default => 'text' } }}"
+            type="{{ match(true) { $key === 'unloaded_at' => 'datetime-local', in_array($key, ['birth_date', 'animal_birth_date'], true) => 'date', str_contains($rule, '|integer') || str_contains($rule, '|numeric') => 'number', default => 'text' } }}"
             @if ($sector === 'fertilizer' && $key === 'quantity') min="5" max="5" readonly @endif
             @if (str_contains($rule, '|numeric')) step="any" @endif
             @if (in_array($key, ['fertilized_count', 'unfertilized_count'], true)) min="0" @endif
-            @if ($key === 'fingerlings_loaded') min="1" @elseif ($key === 'fingerlings_unloaded') min="0" @endif
+            @if ($key === 'fingerlings_loaded') min="1" @endif
             @if (preg_match('/\|max:(\d+)/', $rule, $limit)) {{ str_contains($rule, '|string') ? 'maxlength' : 'max' }}="{{ $limit[1] }}" @endif
             @if (str_starts_with($rule, 'required')) required @endif>
     @endif
