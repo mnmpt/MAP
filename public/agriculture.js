@@ -200,6 +200,12 @@ async function showState() {
                 for (const [field, value] of Object.entries(entry.fields)) {
                     const input = editForm.elements.namedItem(field);
                     if (!input || input.type === 'hidden' && field !== 'submission_id') continue;
+                    if (value && input instanceof HTMLSelectElement && input.hasAttribute('data-barangay-select') &&
+                        !Array.from(input.options).some(option => option.value === value)) {
+                        const option = new Option(value, value);
+                        option.dataset.draftBarangay = '';
+                        input.add(option);
+                    }
                     if (input.type === 'checkbox') input.checked = input.value === value;
                     else input.value = value ?? '';
                 }
@@ -604,6 +610,7 @@ document.querySelectorAll('[data-record]').forEach(form => {
     if (form.dataset.draftForm) {
         form.closest('dialog').addEventListener('close', () => {
             delete form.dataset.editingDraft;
+            form.querySelectorAll('[data-draft-barangay]').forEach(option => option.remove());
             form.reset();
             showState();
         });

@@ -256,7 +256,11 @@
                             @if ($monthlyAccomplished)<input type="hidden" name="report" value="monthly-accomplished">@endif
                             @if ($crop !== null)<input type="hidden" name="crop" value="{{ $crop }}">@endif
                             <label>Month <input type="month" name="month" value="{{ $plantingMonth->format('Y-m') }}" required></label>
-                            <label>Barangay <input name="barangay" value="{{ $barangay }}" maxlength="100" placeholder="All barangays"></label>
+                            <label>Barangay
+                                @include('agriculture-barangay-select', [
+                                    'field' => 'barangay', 'selected' => $barangay, 'required' => false, 'placeholder' => 'All barangays',
+                                ])
+                            </label>
                         @endif
                         <input type="hidden" name="quarter" value="{{ $quarter }}">
                         @if ($sector === 'corn')

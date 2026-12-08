@@ -146,7 +146,7 @@ return [
     ]],
     'farmers' => ['Farmers Masterlist', '👥', 'Maintain personal, farm ownership and farming activity records.', [
         'name' => ['Full name', 'required|string|max:160'],
-        'area' => ['Barangay / address', 'required|string|max:200'],
+        'area' => ['Address', 'required|string|max:200'],
         'barangay' => ['Barangay (for matching service records)', 'nullable|string|max:100'],
         'contact' => ['Contact number', 'nullable|string|max:40'],
         'type' => ['Farmer type (corn, rice, etc.)', 'required|string|max:100'],
