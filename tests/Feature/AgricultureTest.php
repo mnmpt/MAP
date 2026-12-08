@@ -27,9 +27,9 @@ class AgricultureTest extends TestCase
             ->assertDontSee('name="_token"', false);
 
         $this->actingAs(User::factory()->create(['sector' => 'head']))->get('/offline')->assertOk()
-            ->assertSee('data-draft-form="tilapia"', false)
-            ->assertSee('data-draft-form="banana"', false)
-            ->assertSee('data-draft-form="corn"', false);
+            ->assertSee('Offline Office Overview')
+            ->assertDontSee('data-draft-form', false)
+            ->assertDontSee('Record drafts');
     }
 
     public function test_statistical_charts_follow_the_selected_period_and_sector_permissions(): void
@@ -76,6 +76,9 @@ class AgricultureTest extends TestCase
             'name' => 'example  farmer', 'area' => 'South', 'species' => 'Tilapia', 'quantity' => 10, 'hectares' => 1,
         ])->assertOk();
         $this->get('/')->assertOk()->assertViewHas('summary.farmers', ['Total farmers (all time)' => 1]);
+        $this->get('/offline')->assertOk()
+            ->assertViewHas('summary.farmers', ['Total farmers (all time)' => 1])
+            ->assertDontSee('Example Farmer', false);
     }
 
     public function test_rice_and_corn_staff_can_add_fertilizer_records(): void
@@ -86,18 +89,21 @@ class AgricultureTest extends TestCase
                 ->assertSeeTextInOrder([$label, 'Fertilizer / Abuno'])
                 ->assertDontSee('Fertilized (plants)');
             $this->get('/sector/fertilizer')->assertOk()->assertSee('New record')->assertDontSee('Edit record')
+                ->assertSeeInOrder(['>Urea</option>', '>Potash</option>', '>Complete</option>'], false)
                 ->assertSeeInOrder(['<th>Collection Date</th>', '<th>Farmer name</th>'], false)
                 ->assertDontSee('<th>Date</th>', false)->assertDontSee('Allocation date');
             $this->get('/offline')->assertOk()->assertSee('data-draft-form="fertilizer"', false);
             $submission = Str::uuid()->toString();
+            $fertilizerType = $sector === 'rice' ? 'Potash' : 'Complete';
             $this->postJson('/sector/fertilizer', [
                 'submission_id' => $submission, 'record_date' => '2026-11-26',
-                'name' => 'Example farmer', 'area' => 'North', 'type' => 'Complete', 'quantity' => 5, 'bags_collected' => 0,
+                'name' => 'Example farmer', 'area' => 'North', 'type' => $fertilizerType, 'quantity' => 5, 'bags_collected' => 0,
                 'crop_type' => ucfirst($sector), 'fertilized_count' => 120, 'unfertilized_count' => 0,
             ])->assertOk();
             $record = DB::table('agriculture_records')->where('submission_id', $submission)->first();
             $details = json_decode($record->details, true, 512, JSON_THROW_ON_ERROR);
             $this->assertSame(ucfirst($sector), $details['crop_type']);
+            $this->assertSame($fertilizerType, $details['type']);
             $this->assertSame(120, $details['fertilized_count']);
             $this->assertSame(0, $details['unfertilized_count']);
             $this->get('/sector/fertilizer?year=2026')->assertOk()

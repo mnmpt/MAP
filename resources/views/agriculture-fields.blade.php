@@ -91,7 +91,7 @@
     @elseif ($sector === 'fertilizer' && $key === 'type')
         <select name="type" required>
             <option value="">Select fertilizer type</option>
-            @foreach (['Complete', 'Urea'] as $fertilizerType)
+            @foreach (config('agriculture.fertilizer')[4] as $fertilizerType)
                 <option value="{{ $fertilizerType }}" @selected(($details['type'] ?? '') === $fertilizerType)>{{ $fertilizerType }}</option>
             @endforeach
         </select>

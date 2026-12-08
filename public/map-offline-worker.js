@@ -37,7 +37,7 @@ async function rememberWorkspace(response, generation) {
 async function offlineWorkspaceResponse() {
     const cache = await caches.open(cacheName);
     return await cache.match(workspace) ?? new Response(
-        'The offline workspace has not been prepared in this browser. Reopen MAP while connected and sign in first.',
+        'The offline workspace has not been prepared in this browser. Reopen MAPS while connected and sign in first.',
         {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}},
     );
 }

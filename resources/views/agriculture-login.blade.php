@@ -1,13 +1,16 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ isset($sectors) ? 'Register' : 'Sign in' }} · MAP | LGU Sulop</title><link rel="icon" type="image/png" href="{{ asset('map-logo.png') }}"><link rel="stylesheet" href="{{ asset('agriculture.css') }}"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ isset($sectors) ? 'Register' : 'Sign in' }} · MAPS | LGU Sulop</title><link rel="icon" type="image/png" href="{{ asset('map-logo.png') }}"><link rel="stylesheet" href="{{ asset('agriculture.css') }}"></head>
 <body class="login">
 <main class="login-layout">
     <section @class(['login-card', 'login-card-registration' => isset($sectors)]) aria-labelledby="sign-in-title">
         <div class="brand">
-            <span class="login-mark"><span class="map-logo" aria-hidden="true"></span></span>
-            <span>MAP<small>Management of Agriculture Production</small></span>
+            <span class="map-logo" aria-hidden="true"></span>
+            <span>MAPS<small>Management of Agricultural Production and Services</small></span>
         </div>
+        @unless (isset($sectors))
+            <p>Management Information System for Municipal Agricultural Office of Sulop</p>
+        @endunless
         <h1 id="sign-in-title">{{ isset($sectors) ? 'Employee registration' : 'Sign In' }}</h1>
         <p>{{ isset($sectors) ? 'Request a sector. The Agriculture Head will review your registration.' : 'Use your LGU Sulop employee account.' }}</p>
         @if (session('notice')) <div class="notice" role="status">{{ session('notice') }}</div> @endif

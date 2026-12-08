@@ -4,6 +4,7 @@
         @if (isset($visible['farmers']))
             <a class="button secondary" href="{{ route('sector', ['sector' => 'farmers', 'profiles' => 1]) }}">Registered farmer profiles</a>
         @endif
+        <a class="button secondary" href="https://finder-rsbsa.da.gov.ph/" target="_blank" rel="noopener noreferrer">Verify in RSBSA Finder (opens in a new tab)</a>
         <form class="filters" method="get" action="{{ route('farmers.directory') }}">
             <label class="sr-only" for="farmer-search">Farmer name</label>
             <input id="farmer-search" name="q" value="{{ $search }}" maxlength="160" placeholder="Search farmer name">

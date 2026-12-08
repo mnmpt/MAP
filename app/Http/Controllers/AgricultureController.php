@@ -107,8 +107,10 @@ class AgricultureController extends Controller
     {
         $user = $request->user();
         $modules = config('agriculture');
+        $snapshot = now('Asia/Manila');
+        $summary = $user->sector === 'head' ? $this->overviewSummary($modules, $snapshot->year, 0) : null;
         $forms = [];
-        foreach ($modules as $sector => [$label]) {
+        foreach ($summary === null ? $modules : [] as $sector => [$label]) {
             if (! $this->canCreateRecord($user, $sector)) {
                 continue;
             }
@@ -128,7 +130,7 @@ class AgricultureController extends Controller
             }
         }
 
-        return response()->view('agriculture-offline', compact('user', 'forms', 'modules'))
+        return response()->view('agriculture-offline', compact('user', 'forms', 'modules', 'summary', 'snapshot'))
             ->header('Cache-Control', 'private, no-store')
             ->header('X-MAP-Offline-Workspace', (string) $user->id);
     }
@@ -142,6 +144,15 @@ class AgricultureController extends Controller
 
         $visible = $this->visible($request);
         [$year, $quarter] = $this->period($request);
+        $summary = $this->overviewSummary($visible, $year, $quarter);
+        $previous = $this->previousRice($visible, $year, $quarter);
+        $recent = $this->records()->whereIn('sector', array_keys($visible))->latest()->limit(6)->get();
+
+        return view('agriculture', compact('visible', 'summary', 'recent', 'year', 'quarter', 'previous'));
+    }
+
+    private function overviewSummary(array $visible, int $year, int $quarter): array
+    {
         $overviewSectors = array_diff(array_keys($visible), ['vaccine', 'fertilizer']);
         $summary = $this->summary($overviewSectors, $year, $quarter);
         $farmerNames = [];
@@ -154,10 +165,8 @@ class AgricultureController extends Controller
             }
         }
         $summary['farmers'] = ['Total farmers (all time)' => count($farmerNames)];
-        $previous = $this->previousRice($visible, $year, $quarter);
-        $recent = $this->records()->whereIn('sector', array_keys($visible))->latest()->limit(6)->get();
 
-        return view('agriculture', compact('visible', 'summary', 'recent', 'year', 'quarter', 'previous'));
+        return $summary;
     }
 
     public function sector(Request $request, string $sector): View|RedirectResponse|Response
