@@ -52,6 +52,13 @@
                 <option value="{{ $cropKey }}">{{ $cropLabel }}</option>
             @endforeach
         </select>
+    @elseif ($key === 'barangay' || ($key === 'area' && $sector !== 'farmers'))
+        @include('agriculture-barangay-select', [
+            'field' => $key,
+            'selected' => $details[$key] ?? ($sector === 'high-value-crops' ? $barangay : ''),
+            'required' => str_starts_with($rule, 'required'),
+            'placeholder' => 'Select a barangay',
+        ])
     @elseif (in_array($key, ['government', 'sex', 'animal_sex'], true))
         <select name="{{ $key }}" @if ($key === 'government') required @endif>
             <option value="">{{ $key === 'government' ? 'Select Yes or No' : 'Unspecified' }}</option>
@@ -94,7 +101,6 @@
         <input name="{{ $key }}" value="{{ $sector === 'fertilizer' && $key === 'quantity' ? 5 : ($details[$key] ?? match (true) {
             $key === 'deaths' => 0,
             $key === 'bags_collected' => (($details['status'] ?? null) === 'Collected' ? ($details['quantity'] ?? 0) : 0),
-            $key === 'area' && $sector === 'high-value-crops' => $barangay,
             default => '',
         }) }}"
             type="{{ match(true) { $key === 'unloaded_at' => 'datetime-local', in_array($key, ['birth_date', 'animal_birth_date'], true) => 'date', str_contains($rule, '|integer') || str_contains($rule, '|numeric') => 'number', default => 'text' } }}"

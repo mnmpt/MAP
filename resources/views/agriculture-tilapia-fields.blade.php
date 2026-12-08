@@ -3,7 +3,11 @@
 @endphp
 <input name="species" type="hidden" value="Tilapia">
 <label>Date <input name="record_date" type="date" value="{{ $entry->record_date ?? now('Asia/Manila')->toDateString() }}" required></label>
-<label>Barangay <input name="area" value="{{ $details['area'] ?? '' }}" maxlength="100" required></label>
+<label>Barangay
+    @include('agriculture-barangay-select', [
+        'field' => 'area', 'selected' => $details['area'] ?? '', 'required' => true, 'placeholder' => 'Select a barangay',
+    ])
+</label>
 <label>Farmer name <input name="name" value="{{ $details['name'] ?? '' }}" maxlength="160" required></label>
 <label>Transaction
     <select name="transaction" required>

@@ -640,6 +640,10 @@ class AgricultureController extends Controller
         }
         $attributes = $sector === 'livestock' ? ['unloaded_at' => 'harvest time'] : [];
         $data = Validator::make($input, $rules, [], $attributes)->validate();
+        $barangayField = $sector === 'farmers' ? 'barangay' : 'area';
+        if (isset($data[$barangayField])) {
+            $data[$barangayField] = $this->canonicalBarangay($data[$barangayField]) ?? $data[$barangayField];
+        }
         if ($sector === 'vaccine' && strcasecmp(trim($data['vaccine']), 'rabies') === 0) {
             $data['vaccine'] = 'Anti-Rabies';
         }
@@ -863,7 +867,7 @@ class AgricultureController extends Controller
         $values = $records->groupBy(fn (array $record): string => Str::lower($barangayName($record)))
             ->forget('')
             ->mapWithKeys(fn (Collection $barangayRecords): array => [
-                $barangayName($barangayRecords->first()) => $sector === 'farmers'
+                ($this->canonicalBarangay($barangayName($barangayRecords->first())) ?? $barangayName($barangayRecords->first())) => $sector === 'farmers'
                     ? $barangayRecords->count()
                     : $this->metrics($sector, $barangayRecords)[$metric],
             ])->filter(fn (int|float $value): bool => $value > 0)
@@ -876,6 +880,13 @@ class AgricultureController extends Controller
             'unit' => $unit,
             'values' => $values,
         ];
+    }
+
+    private function canonicalBarangay(string $barangay): ?string
+    {
+        $normalized = Str::lower(Str::squish($barangay));
+
+        return array_find(config('barangays'), fn (string $option): bool => Str::lower($option) === $normalized);
     }
 
     private function metrics(string $sector, Collection $records): array
