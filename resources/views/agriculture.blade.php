@@ -33,7 +33,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title }} · MAP | LGU Sulop</title>
+    <title>{{ $title }} · MAPS | LGU Sulop</title>
     <link rel="icon" type="image/png" href="{{ asset('map-logo.png') }}">
     <link rel="stylesheet" href="{{ asset('agriculture.css') }}">
     <script src="{{ asset('agriculture.js') }}" defer></script>
@@ -42,7 +42,7 @@
 <body data-user="{{ $user->id }}" data-sync="{{ route('sync.session') }}" data-offline-url="{{ route('offline.workspace') }}" data-worker-url="{{ asset('map-offline-worker.js') }}">
 <div class="shell">
     <aside class="sidebar" id="workspace-sidebar">
-        <a class="brand" href="{{ route('dashboard') }}"><span class="map-logo" aria-hidden="true"></span><span>MAP<small>Management of Agriculture Production</small></span></a>
+        <a class="brand" href="{{ route('dashboard') }}"><span class="map-logo" aria-hidden="true"></span><span>MAPS<small>Management of Agricultural Production and Services</small></span></a>
         <nav aria-label="Main navigation">
             <span class="group-label">WORKSPACE</span>
             @if ($isHead)<a @class(['active' => request()->routeIs('dashboard')]) href="{{ route('dashboard') }}"><span aria-hidden="true">▦</span> Office Overview</a>@endif

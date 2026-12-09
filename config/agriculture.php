@@ -1,5 +1,7 @@
 <?php
 
+$fertilizerTypes = ['Urea', 'Potash', 'Complete'];
+
 $cornVarieties = [
     'gmo' => 'GMO',
     'hybrid' => 'Hybrid',
@@ -105,12 +107,12 @@ return [
         'fertilized_count' => ['Fertilized (plants)', 'nullable|integer|min:0|max:100000000'],
         'unfertilized_count' => ['Not fertilized (plants)', 'nullable|integer|min:0|max:100000000'],
         'quantity' => ['Bags allocated', 'required|integer|in:5'],
-        'type' => ['Fertilizer type', 'required|in:Complete,Urea'],
+        'type' => ['Fertilizer type', 'required|in:'.implode(',', $fertilizerTypes)],
         'bags_collected' => ['Bags collected', 'required|integer|min:0|max:5'],
         'bags_remaining' => ['Remaining bags', 'nullable|integer|min:0|max:5'],
         'status' => ['Collection status', 'nullable|in:Pending,Collected'],
         'collected_at' => ['Collection Date', 'nullable|date_format:Y-m-d'],
-    ]],
+    ], $fertilizerTypes],
     'rice' => ['Rice Production', '🌾', 'Consolidate harvest statistics and compare production over time.', [
         'name' => ["Farm's name", 'required|string|max:160'],
         'farmer_name' => ['Farmer name (if applicable)', 'nullable|string|max:160'],

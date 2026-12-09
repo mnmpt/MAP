@@ -216,20 +216,16 @@ dialog { max-height: calc(100dvh - 1.5rem); overflow-y: auto; }
     width: 3.3rem;
     height: 3.3rem;
     background-color: var(--map-logo-color, var(--green));
-    mask: url("map-logo.png") center / contain no-repeat;
+    mask: url("map-logo.png") center / 128% no-repeat;
+}
+
+.banner .map-logo, .sign-in-loading-mark .map-logo {
+    --map-logo-color: var(--yellow);
 }
 
 .banner .map-logo {
-    --map-logo-color: var(--yellow);
     width: 2.2rem;
     height: 2.2rem;
-}
-
-@media (forced-colors: active) {
-    .map-logo, .banner .map-logo {
-        forced-color-adjust: none;
-        background-color: CanvasText;
-    }
 }
 
 .sidebar nav a {
@@ -470,21 +466,17 @@ dialog::backdrop { background: #040a07bc; }
     margin-bottom: 1.5rem;
 }
 
-.login-mark {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 3.1rem;
-    height: 3.1rem;
-    border: 1px solid #a6b69b;
-    border-radius: .8rem;
-    background: #e3ecd8;
-}
-
 .login-card .map-logo {
     --map-logo-color: #355f3f;
-    width: 2.55rem;
-    height: 2.55rem;
+    width: 3.1rem;
+    height: 3.1rem;
+}
+
+@media (forced-colors: active) {
+    .map-logo {
+        forced-color-adjust: none;
+        background-color: CanvasText;
+    }
 }
 
 .login-card h1 {
@@ -552,7 +544,6 @@ dialog::backdrop { background: #040a07bc; }
     border-top-color: var(--yellow);
     border-radius: 50%;
 }
-.sign-in-loading-mark .map-logo { --map-logo-color: var(--yellow); }
 @media (prefers-reduced-motion: no-preference) {
     .sign-in-loading-mark::before { animation: sign-in-spin 850ms linear infinite; }
 }

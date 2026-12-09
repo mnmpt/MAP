@@ -157,6 +157,8 @@ function notify(message) {
 }
 
 async function showState() {
+    if (!syncLabel || !items) return;
+
     let entries;
     try {
         entries = await queued();
@@ -388,7 +390,7 @@ async function initializeOfflineAccess() {
             unlockForm.reset();
             showState();
         } catch {
-            showLockMessage('MAP couldn’t unlock the offline workspace. Reconnect and sign in to check your offline passcode settings.');
+            showLockMessage('MAPS couldn’t unlock the offline workspace. Reconnect and sign in to check your offline passcode settings.');
         } finally {
             button.disabled = false;
         }
@@ -604,7 +606,7 @@ document.querySelectorAll('[data-open]').forEach(button => {
 document.querySelectorAll('[data-close]').forEach(button => {
     button.addEventListener('click', () => button.closest('dialog').close());
 });
-document.querySelector('[data-retry]').addEventListener('click', sync);
+document.querySelector('[data-retry]')?.addEventListener('click', sync);
 
 document.querySelectorAll('[data-record]').forEach(form => {
     if (form.dataset.draftForm) {
