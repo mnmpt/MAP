@@ -19,7 +19,7 @@ class User extends Authenticatable
 
     public function hasApprovedWorkspace(): bool
     {
-        return $this->sector === 'head' || isset(config('agriculture')[$this->sector]);
+        return $this->resigned_at === null && ($this->sector === 'head' || isset(config('agriculture')[$this->sector]));
     }
 
     /**
@@ -31,6 +31,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'resigned_at' => 'datetime',
             'password' => 'hashed',
         ];
     }

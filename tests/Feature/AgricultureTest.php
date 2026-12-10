@@ -13,6 +13,55 @@ class AgricultureTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_sector_peers_can_preview_records_but_cannot_change_them(): void
+    {
+        $owner = User::factory()->create(['sector' => 'rice']);
+        $peer = User::factory()->create(['sector' => 'rice']);
+        $header = "source_id,record_date,name,area,hectares,quantity\n";
+        $csv = $header."shared,2026-05-01,Original Farm,North,1,20\n";
+
+        $this->actingAs($owner)->post('/rice/import', [
+            'csv' => UploadedFile::fake()->createWithContent('rice.csv', $csv),
+        ])->assertSessionHasNoErrors();
+        $record = DB::table('agriculture_records')->where('user_id', $owner->id)->first();
+        $this->actingAs($peer)->get('/sector/rice?year=2026')->assertOk()
+            ->assertSee('Original Farm')
+            ->assertDontSee('id="record-'.$record->id.'"', false);
+        $this->patchJson('/sector/rice/'.$record->id)->assertNotFound();
+        $this->deleteJson('/sector/rice/'.$record->id)->assertNotFound();
+        $this->post('/rice/import', [
+            'csv' => UploadedFile::fake()->createWithContent('rice.csv', $header
+                ."new,2026-05-01,New Farm,North,1,10\nshared,2026-05-01,Changed Farm,North,1,90\n"),
+        ])->assertSessionHasErrors('csv');
+        $this->assertDatabaseCount('agriculture_records', 1);
+        $this->assertDatabaseHas('agriculture_records', ['id' => $record->id, 'details' => $record->details]);
+    }
+
+    public function test_resignation_disables_workspace_access_and_preserves_records_in_the_head_archive(): void
+    {
+        $employee = User::factory()->create(['sector' => 'rice']);
+        $peer = User::factory()->create(['sector' => 'rice']);
+        $head = User::factory()->create(['sector' => 'head']);
+        $this->actingAs($employee)->get('/sector/rice')->assertOk()->assertSee('Confirm resignation');
+        $this->post('/rice/import', ['csv' => UploadedFile::fake()->createWithContent(
+            'rice.csv', "source_id,record_date,name,area,hectares,quantity\narchive,2026-05-01,Archived Farm,North,1,25\n"
+        )])->assertSessionHasNoErrors();
+
+        $this->post('/resign')->assertRedirect('/login');
+        $this->assertGuest();
+        $this->assertNotNull($employee->fresh()->resigned_at);
+        $this->assertDatabaseHas('agriculture_records', ['user_id' => $employee->id]);
+        $this->post('/login', ['email' => $employee->email, 'password' => 'password'])->assertSessionHasErrors('email');
+        $this->actingAs($employee->fresh())->get('/sync/session')->assertForbidden();
+
+        $this->actingAs($peer)->get('/archive/'.$employee->id)->assertForbidden();
+        $this->get('/sector/rice?year=2026')->assertOk()->assertDontSee('Archived Farm');
+        $this->actingAs($head)->get('/archive')->assertOk()->assertSee($employee->email);
+        $this->get('/archive/'.$employee->id)->assertOk()->assertSee('Archived Farm');
+        $this->get('/archive/'.$peer->id)->assertNotFound();
+        $this->post('/resign')->assertForbidden();
+    }
+
     public function test_offline_workspace_only_prepares_blank_forms_the_employee_can_write(): void
     {
         $this->get('/offline')->assertRedirect('/login');

@@ -4,6 +4,7 @@
     $isHead = $user->sector === 'head';
     $report = request()->routeIs('reports');
     $access = request()->routeIs('access');
+    $archive = request()->routeIs('archive');
     $directory = request()->routeIs('farmers.directory');
     $tilapiaRegister = $tilapiaRegister ?? false;
     $livestockRegister = $livestockRegister ?? null;
@@ -24,6 +25,7 @@
     $title = $livestockRegisters[$livestockRegister][0] ?? ($tilapiaRegister ? 'Tilapia Dispersal' : (isset($sector) ? $modules[$sector][0] : match (true) {
         $report => 'Statistical Reports',
         $access => 'Access Requests',
+        $archive => 'Employee Archive',
         $directory => 'Farmers Masterlist',
         default => 'Office Overview',
     }));
@@ -48,6 +50,7 @@
             @if ($isHead)<a @class(['active' => request()->routeIs('dashboard')]) href="{{ route('dashboard') }}"><span aria-hidden="true">▦</span> Office Overview</a>@endif
             <a @class(['active' => $report]) href="{{ route('reports') }}"><span aria-hidden="true">▤</span> Statistical Reports</a>
             <a @class(['active' => $access]) href="{{ route('access') }}"><span aria-hidden="true">◈</span> Access Requests</a>
+            @if ($isHead)<a @class(['active' => $archive]) href="{{ route('archive') }}">Employee Archive</a>@endif
             <a @class(['active' => $directory]) href="{{ route('farmers.directory') }}"><span aria-hidden="true">👥</span> Farmers Masterlist</a>
             @if (count($visible)) <span class="group-label">SECTORS</span> @endif
             @foreach ($visible as $key => [$label, $icon])
@@ -97,6 +100,9 @@
                 <span class="passcode-icon" aria-hidden="true"></span>
                 <span data-offline-passcode-reset-label="Reset offline passcode">Set offline passcode</span>
             </button>
+            @unless ($isHead)
+                <button class="secondary account-menu-option" type="button" data-open="resign-dialog" aria-haspopup="dialog">Resign</button>
+            @endunless
         </details>
         <form class="logout" method="post" action="{{ route('logout') }}" data-auth-form>@csrf <button class="quiet">Sign out</button></form>
     </aside>
@@ -126,15 +132,16 @@
                 <p>{{ isset($sector) ? $modules[$sector][2] : match (true) {
                     $report => 'Generate quarterly and annual summaries from recorded data.',
                     $access => 'Manage access to agricultural sector records.',
+                    $archive => 'Review resigned employees and their saved records.',
                     $directory => 'Find farmers and view service history from the sectors you can access.',
                     default => 'Monitor your office’s agricultural activities in one workspace.',
                 } }}</p></div>
                 @if (isset($sector))<span class="sector-banner-art" aria-hidden="true">{{ $sectorBannerIcon }}</span>@endif
                 @if ($canCreate ?? false)<button type="button" class="light" data-open="new-record">+ New record</button>
-                @elseif (!$report && !$access && !$directory && !isset($sector))<a class="button light" href="{{ route('reports', $period) }}">View reports</a>@endif
+                @elseif (!$report && !$access && !$archive && !$directory && !isset($sector))<a class="button light" href="{{ route('reports', $period) }}">View reports</a>@endif
             </section>
 
-            @unless ($access || $directory || $tilapiaRegister || $livestockRegister !== null || $crop !== null || $monthlyAccomplished)
+            @unless ($access || $archive || $directory || $tilapiaRegister || $livestockRegister !== null || $crop !== null || $monthlyAccomplished)
                 <form class="filters" method="get">
                     @if ($financialReport)
                         <input type="hidden" name="report" value="financial">
@@ -413,6 +420,9 @@
                 </section>
             @endif
 
+            @if ($archive)
+                @include('agriculture-employee-archive')
+            @endif
             @if ($access)
                 @if (!$head && count($available = array_diff_key($modules, $visible)))
                     <section class="panel"><h2>Request sector access</h2>
@@ -450,6 +460,19 @@
     <div data-sync-items></div>
     <div class="dialog-actions"><button type="button" class="secondary" data-close>Close</button><button type="button" data-retry>Sync now</button></div>
 </dialog>
+@unless ($isHead)
+    <dialog id="resign-dialog" aria-labelledby="resign-heading">
+        <form method="post" action="{{ route('account.resign') }}">
+            @csrf
+            <h2 id="resign-heading">Resign from your sector?</h2>
+            <p>You will be signed out and lose workspace access. The Agriculture Head can still view your saved records in the archive.</p>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" data-close>Cancel</button>
+                <button type="submit">Confirm resignation</button>
+            </div>
+        </form>
+    </dialog>
+@endunless
 <dialog id="offline-passcode-settings" class="offline-passcode-dialog" aria-labelledby="offline-setup-heading">
     @include('agriculture-offline-passcode', ['showClose' => true])
 </dialog>
