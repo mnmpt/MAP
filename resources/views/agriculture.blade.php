@@ -6,6 +6,8 @@
     $access = request()->routeIs('access');
     $archive = request()->routeIs('archive');
     $directory = request()->routeIs('farmers.directory');
+    $registeredFarmers = ($sector ?? null) === 'farmers';
+    $useSectorBanner = isset($sector) && !$registeredFarmers;
     $tilapiaRegister = $tilapiaRegister ?? false;
     $livestockRegister = $livestockRegister ?? null;
     $livestockRegisters = $modules['livestock'][4];
@@ -22,13 +24,16 @@
         },
         default => $modules[$sector][1],
     } : null;
-    $title = $livestockRegisters[$livestockRegister][0] ?? ($tilapiaRegister ? 'Tilapia Dispersal' : (isset($sector) ? $modules[$sector][0] : match (true) {
+    $title = $livestockRegisters[$livestockRegister][0] ?? match (true) {
+        $tilapiaRegister => 'Tilapia Dispersal',
+        $registeredFarmers => 'Registered Farmers',
+        isset($sector) => $modules[$sector][0],
         $report => 'Statistical Reports',
         $access => 'Access Requests',
         $archive => 'Employee Archive',
-        $directory => 'Farmers Masterlist',
+        $directory => 'History',
         default => 'Office Overview',
-    }));
+    };
     $period = isset($year) ? ['year' => $year, 'quarter' => $quarter] : [];
 @endphp
 <!doctype html>
@@ -50,8 +55,11 @@
             @if ($isHead)<a @class(['active' => request()->routeIs('dashboard')]) href="{{ route('dashboard') }}"><span aria-hidden="true">▦</span> Office Overview</a>@endif
             <a @class(['active' => $report]) href="{{ route('reports') }}"><span aria-hidden="true">▤</span> Statistical Reports</a>
             <a @class(['active' => $access]) href="{{ route('access') }}"><span aria-hidden="true">◈</span> Access Requests</a>
-            @if ($isHead)<a @class(['active' => $archive]) href="{{ route('archive') }}">Employee Archive</a>@endif
-            <a @class(['active' => $directory]) href="{{ route('farmers.directory') }}"><span aria-hidden="true">👥</span> Farmers Masterlist</a>
+            @if ($isHead)<a @class(['active' => $archive]) href="{{ route('archive') }}"><span aria-hidden="true">🗃️</span> Employee Archive</a>@endif
+            <a @class(['active' => $directory]) href="{{ route('farmers.directory') }}"><span aria-hidden="true">🕘</span> History</a>
+            @if (isset($visible['farmers']))
+                <a @class(['active' => $registeredFarmers]) href="{{ route('sector', ['sector' => 'farmers', 'profiles' => 1]) }}"><span aria-hidden="true">{{ $modules['farmers'][1] }}</span> Registered Farmers</a>
+            @endif
             @if (count($visible)) <span class="group-label">SECTORS</span> @endif
             @foreach ($visible as $key => [$label, $icon])
                 @continue($key === 'farmers')
@@ -121,13 +129,13 @@
             @if ($errors->any())<div class="notice error" role="alert"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
             <section @class([
                 'banner',
-                'banner-overview' => request()->routeIs('dashboard') && $isHead,
-                'banner-sector' => isset($sector),
-                'banner-sector-'.($sector ?? '') => isset($sector),
+                'banner-overview' => $registeredFarmers || (request()->routeIs('dashboard') && $isHead),
+                'banner-sector' => $useSectorBanner,
+                'banner-sector-'.($sector ?? '') => $useSectorBanner,
                 'banner-crop-'.($crop ?? '') => ($sector ?? null) === 'high-value-crops' && $crop !== null,
                 'banner-register-'.($livestockRegister ?? '') => ($sector ?? null) === 'livestock' && $livestockRegister !== null,
             ])>
-                <div class="banner-copy"><p class="kicker"><span class="map-logo" aria-hidden="true"></span>{{ isset($sector) ? 'SECTOR WORKSPACE' : 'LGU SULOP · MUNICIPAL AGRICULTURE OFFICE' }}</p>
+                <div class="banner-copy"><p class="kicker"><span class="map-logo" aria-hidden="true"></span>{{ $useSectorBanner ? 'SECTOR WORKSPACE' : 'LGU SULOP · MUNICIPAL AGRICULTURE OFFICE' }}</p>
                 <h1>{{ $title }}</h1>
                 <p>{{ isset($sector) ? $modules[$sector][2] : match (true) {
                     $report => 'Generate quarterly and annual summaries from recorded data.',
@@ -136,7 +144,7 @@
                     $directory => 'Find farmers and view service history from the sectors you can access.',
                     default => 'Monitor your office’s agricultural activities in one workspace.',
                 } }}</p></div>
-                @if (isset($sector))<span class="sector-banner-art" aria-hidden="true">{{ $sectorBannerIcon }}</span>@endif
+                @if ($useSectorBanner)<span class="sector-banner-art" aria-hidden="true">{{ $sectorBannerIcon }}</span>@endif
                 @if ($canCreate ?? false)<button type="button" class="light" data-open="new-record">+ New record</button>
                 @elseif (!$report && !$access && !$archive && !$directory && !isset($sector))<a class="button light" href="{{ route('reports', $period) }}">View reports</a>@endif
             </section>
@@ -238,7 +246,7 @@
                     @elseif ($crop !== null)
                         <div><h2>{{ $cropLabels[$crop] }} Production Report</h2><p>{{ $plantingMonth->format('F Y') }} · {{ $barangay ?: 'All barangays' }}</p></div>
                     @else
-                        <h2>{{ $modules[$sector][0] }} Records</h2>
+                        <h2>{{ $registeredFarmers ? 'Farmer Profiles' : $modules[$sector][0].' Records' }}</h2>
                     @endif
                     @if ($sector === 'corn')
                         <a class="button secondary" href="{{ route('sector', ['sector' => 'corn', 'month' => $plantingMonth->format('Y-m'), 'q' => $search, 'format' => 'pdf']) }}">Download PDF</a>
@@ -385,7 +393,11 @@
                 </section>
                 @if ($canCreate)
                     <dialog id="new-record">
-                        <h2>{{ $crop !== null && !$monthlyAccomplished ? 'New '.$cropLabels[$crop].' production record' : 'New '.strtolower($modules[$sector][0]).' record' }}</h2>
+                        <h2>{{ match (true) {
+                            $registeredFarmers => 'New farmer profile',
+                            $crop !== null && !$monthlyAccomplished => 'New '.$cropLabels[$crop].' production record',
+                            default => 'New '.strtolower($modules[$sector][0]).' record',
+                        } }}</h2>
                         <form method="post" action="{{ route('records.store', $sector) }}" data-record class="stack">
                             @csrf <input type="hidden" name="submission_id" value="{{ Illuminate\Support\Str::uuid() }}">
                             @include($tilapiaRegister ? 'agriculture-tilapia-fields' : 'agriculture-fields', ['entry' => null])

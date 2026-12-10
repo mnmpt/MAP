@@ -13,6 +13,30 @@ class AgricultureTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_head_can_add_a_registered_farmer_from_the_profiles_page(): void
+    {
+        $head = User::factory()->create(['sector' => 'head']);
+        $this->actingAs($head)->get('/farmers/directory')->assertOk()
+            ->assertSee('<h1>History</h1>', false)
+            ->assertSee('href="'.route('sector', ['sector' => 'farmers', 'profiles' => 1]).'"', false);
+        $this->get('/sector/farmers?profiles=1')->assertOk()
+            ->assertSee('<h1>Registered Farmers</h1>', false)
+            ->assertSee('data-open="new-record"', false)
+            ->assertSee('id="new-record"', false);
+        $this->get('/sector/rice')->assertOk()->assertDontSee('data-open="new-record"', false);
+
+        $this->postJson('/sector/farmers', [
+            'submission_id' => (string) Str::uuid(),
+            'record_date' => '2026-05-01',
+            'name' => 'New Registered Farmer',
+            'area' => 'North',
+            'type' => 'Rice',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('agriculture_records', ['user_id' => $head->id, 'sector' => 'farmers']);
+        $this->get('/sector/farmers?profiles=1')->assertOk()->assertSee('New Registered Farmer');
+    }
+
     public function test_sector_peers_can_preview_records_but_cannot_change_them(): void
     {
         $owner = User::factory()->create(['sector' => 'rice']);
@@ -440,7 +464,7 @@ class AgricultureTest extends TestCase
         $this->get('/sector/farmers?q=mila')->assertRedirect('/farmers/directory?q=mila');
         $this->get('/farmers/directory?q=mila')->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertSee('Farmers Masterlist')->assertSee('Mila Santos')->assertSee('8 entries')
+            ->assertSee('Farmer Service History')->assertSee('Mila Santos')->assertSee('8 entries')
             ->assertSee('Recorded barangays')->assertSee('South')
             ->assertSee('Corn planting recorded')->assertSee('GMO yellow area (ha)')
             ->assertSee('Fertilizer collected')

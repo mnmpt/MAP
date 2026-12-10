@@ -302,8 +302,9 @@ class AgricultureController extends Controller
         }
         $records = $query->orderByDesc('record_date')->orderByDesc('id')->paginate(15)->withQueryString();
         $canWrite = $this->canWriteSector($request->user(), $sector);
-        $canManageRecords = ! $financialReport && $this->canCreateRecord($request->user(), $sector) && $request->user()->sector !== 'head';
-        $canCreate = $canManageRecords;
+        $canCreate = ! $financialReport && $this->canCreateRecord($request->user(), $sector)
+            && ($request->user()->sector !== 'head' || $sector === 'farmers');
+        $canManageRecords = $canCreate && $request->user()->sector !== 'head';
 
         return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'previous', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'financialReport', 'livestockRegister', 'poultryTotals'));
     }
