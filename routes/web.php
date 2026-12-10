@@ -10,6 +10,8 @@ Route::post('/register', [AgricultureController::class, 'register'])->middleware
 Route::post('/logout', [AgricultureController::class, 'logout'])->middleware('auth')->name('logout');
 Route::middleware(['auth', 'can:access-workspace'])->controller(AgricultureController::class)->group(function () {
     Route::get('/', 'index')->name('dashboard');
+    Route::post('/resign', 'resign')->name('account.resign');
+    Route::get('/archive/{employee?}', 'archive')->whereNumber('employee')->name('archive');
     Route::get('/sync/session', 'syncSession')->name('sync.session');
     Route::get('/offline', 'offlineWorkspace')->name('offline.workspace');
     Route::get('/sector/{sector}', 'sector')->name('sector');

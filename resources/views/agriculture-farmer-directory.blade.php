@@ -1,17 +1,14 @@
 <section class="panel data">
     <div class="section-head">
-        <h2>Farmers</h2>
-        @if (isset($visible['farmers']))
-            <a class="button secondary" href="{{ route('sector', ['sector' => 'farmers', 'profiles' => 1]) }}">Registered farmer profiles</a>
-        @endif
-        <a class="button secondary" href="https://finder-rsbsa.da.gov.ph/" target="_blank" rel="noopener noreferrer">Verify in RSBSA Finder (opens in a new tab)</a>
+        <h2>Farmer Service History</h2>
+        <a class="button secondary" href="https://finder-rsbsa.da.gov.ph/" target="_blank" rel="noopener noreferrer" aria-label="RSBSA Finder (opens in a new tab)">RSBSA Finder</a>
         <form class="filters" method="get" action="{{ route('farmers.directory') }}">
             <label class="sr-only" for="farmer-search">Farmer name</label>
             <input id="farmer-search" name="q" value="{{ $search }}" maxlength="160" placeholder="Search farmer name">
             <button class="secondary">Search</button>
         </form>
     </div>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="Farmers Masterlist">
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Farmer service history">
         <table class="farmer-masterlist">
             <thead><tr><th scope="col">Farmer</th><th scope="col">Barangay</th><th scope="col">Latest service</th><th scope="col">History</th></tr></thead>
             <tbody>

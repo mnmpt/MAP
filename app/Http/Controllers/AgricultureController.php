@@ -103,6 +103,36 @@ class AgricultureController extends Controller
             ->header('Cache-Control', 'no-store');
     }
 
+    public function resign(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user->sector === 'head', 403);
+
+        User::query()->whereKey($user->id)->whereNull('resigned_at')->update([
+            'resigned_at' => now(),
+            'remember_token' => null,
+        ]);
+
+        return $this->logout($request)->with('notice', 'You have resigned. Your saved records have been archived.');
+    }
+
+    public function archive(Request $request, ?int $employee = null): View
+    {
+        abort_unless($request->user()->sector === 'head', 403);
+
+        $visible = $this->visible($request);
+        $archivedEmployees = User::query()->whereNotNull('resigned_at');
+        $archivedEmployee = $employee === null ? null : (clone $archivedEmployees)->findOrFail($employee);
+        $employees = $archivedEmployee === null
+            ? $archivedEmployees->latest('resigned_at')->orderByDesc('id')->paginate(15)
+            : null;
+        $archivedRecords = $archivedEmployee === null
+            ? null
+            : $this->records()->where('user_id', $archivedEmployee->id)->orderByDesc('record_date')->orderByDesc('id')->paginate(15);
+
+        return view('agriculture', compact('visible', 'employees', 'archivedEmployee', 'archivedRecords'));
+    }
+
     public function offlineWorkspace(Request $request): Response
     {
         $user = $request->user();
@@ -181,7 +211,7 @@ class AgricultureController extends Controller
         $summary = $this->summary([$sector], $year, $quarter);
         $previous = $this->previousRice(array_intersect_key($visible, [$sector => true]), $year, $quarter);
         $search = $request->validate(['q' => 'nullable|string|max:160'])['q'] ?? '';
-        $query = $this->records()->where('sector', $sector);
+        $query = $this->visibleRecords()->where('sector', $sector);
         $format = $request->validate(['format' => ['nullable', 'in:pdf']])['format'] ?? null;
         $livestockRegister = null;
         $poultryTotals = null;
@@ -272,8 +302,9 @@ class AgricultureController extends Controller
         }
         $records = $query->orderByDesc('record_date')->orderByDesc('id')->paginate(15)->withQueryString();
         $canWrite = $this->canWriteSector($request->user(), $sector);
-        $canManageRecords = ! $financialReport && $this->canCreateRecord($request->user(), $sector) && $request->user()->sector !== 'head';
-        $canCreate = $canManageRecords;
+        $canCreate = ! $financialReport && $this->canCreateRecord($request->user(), $sector)
+            && ($request->user()->sector !== 'head' || $sector === 'farmers');
+        $canManageRecords = $canCreate && $request->user()->sector !== 'head';
 
         return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'previous', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'financialReport', 'livestockRegister', 'poultryTotals'));
     }
@@ -291,10 +322,10 @@ class AgricultureController extends Controller
     public function update(Request $request, string $sector, int $record): JsonResponse|RedirectResponse
     {
         $this->authorizeWrite($request, $sector);
-        $query = $this->records()->where('sector', $sector)->where('id', $record);
+        $query = $this->records()->where('sector', $sector)->where('id', $record)
+            ->where('user_id', $request->user()->id);
         $current = $query->first();
         abort_if($current === null, 404);
-        abort_unless((int) $current->user_id === (int) $request->user()->id, 404);
         $data = $this->validateRecord($request->all(), $sector);
         if ($sector === 'livestock' && ($data['register'] ?? null) !== (json_decode($current->details, true)['register'] ?? null)) {
             throw ValidationException::withMessages(['register' => 'A livestock record must stay in its original register.']);
@@ -366,7 +397,17 @@ class AgricultureController extends Controller
                 $id = Uuid::uuid5(Uuid::NAMESPACE_URL, 'agriculture-rice:'.$source)->toString();
                 $values = $this->recordValues($data, $request->user()->id, 'rice', $id);
                 $values['source_key'] = (string) $source;
-                $this->records()->upsert([$values], ['sector', 'source_key'], ['record_date', 'details', 'updated_at']);
+                if ($this->records()->insertOrIgnore($values)) {
+                    continue;
+                }
+
+                $existing = $this->records()->where('sector', 'rice')->where('source_key', (string) $source)
+                    ->where('user_id', $request->user()->id);
+                if ($existing->lockForUpdate()->first(['id']) === null) {
+                    throw ValidationException::withMessages(['csv' => 'This file contains a source ID that belongs to another account.']);
+                }
+
+                $existing->update(array_intersect_key($values, array_flip(['record_date', 'details', 'updated_at'])));
             }
         });
 
@@ -410,7 +451,7 @@ class AgricultureController extends Controller
         $search = $request->validate(['q' => 'nullable|string|max:160'])['q'] ?? '';
         $needle = Str::lower(Str::squish($search));
         $directory = [];
-        $records = $this->records()->whereIn('sector', array_keys($visible))
+        $records = $this->visibleRecords()->whereIn('sector', array_keys($visible))
             ->select('id', 'sector', 'record_date', 'details')->lazyById();
 
         foreach ($records as $record) {
@@ -462,7 +503,7 @@ class AgricultureController extends Controller
         if ($entries !== [] && $restrictedSectors !== []) {
             $pending = DB::table('sector_requests')->where('user_id', $request->user()->id)
                 ->where('status', 'pending')->pluck('sector')->flip();
-            $restrictedRecords = $this->records()->whereIn('sector', array_keys($restrictedSectors))
+            $restrictedRecords = $this->visibleRecords()->whereIn('sector', array_keys($restrictedSectors))
                 ->select('id', 'sector', 'details->name as name', 'details->farmer_name as farmer_name')->lazyById();
             foreach ($restrictedRecords as $record) {
                 [$name, $key] = $this->farmerIdentity($record->sector, (array) $record);
@@ -528,6 +569,7 @@ class AgricultureController extends Controller
         $head = $request->user()->sector === 'head';
         $requests = DB::table('sector_requests')->join('users', 'users.id', '=', 'sector_requests.user_id')
             ->select('sector_requests.*', 'users.name', 'users.email', 'users.sector as assigned_sector')
+            ->whereNull('users.resigned_at')
             ->when(! $head, fn (Builder $query) => $query->where('user_id', $request->user()->id))
             ->latest('sector_requests.updated_at')->paginate(15);
 
@@ -558,6 +600,7 @@ class AgricultureController extends Controller
             $access = DB::table('sector_requests')
                 ->join('users', 'users.id', '=', 'sector_requests.user_id')
                 ->where('sector_requests.id', $grant)
+                ->whereNull('users.resigned_at')
                 ->select('sector_requests.user_id', 'sector_requests.sector', 'sector_requests.status', 'users.sector as assigned_sector')
                 ->lockForUpdate()->first();
             abort_if($access === null, 404);
@@ -616,6 +659,12 @@ class AgricultureController extends Controller
     private function records(): Builder
     {
         return DB::table('agriculture_records');
+    }
+
+    private function visibleRecords(): Builder
+    {
+        return $this->records()->when(Auth::user()->sector !== 'head', fn (Builder $query): Builder => $query
+            ->whereIn('user_id', User::query()->select('id')->whereNull('resigned_at')));
     }
 
     private function validateRecord(array $input, string $sector, bool $submission = false): array
@@ -732,7 +781,7 @@ class AgricultureController extends Controller
     {
         [$start, $end] = $this->periodBounds($year, $quarter);
 
-        return $this->records()->whereIn('sector', $sectors)
+        return $this->visibleRecords()->whereIn('sector', $sectors)
             ->where(fn (Builder $query) => $query->where('sector', '!=', 'livestock')->orWhereNull('details->register'))
             ->where('record_date', '>=', $start)->where('record_date', '<', $end)
             ->get(['sector', 'record_date', 'details'])->groupBy('sector');
@@ -749,7 +798,7 @@ class AgricultureController extends Controller
     private function vaccinationCounts(int $year, int $quarter): array
     {
         [$start, $end] = $this->periodBounds($year, $quarter);
-        $vaccinations = $this->records()->where('sector', 'livestock')->where('details->register', 'vaccination')
+        $vaccinations = $this->visibleRecords()->where('sector', 'livestock')->where('details->register', 'vaccination')
             ->where('record_date', '>=', $start)->where('record_date', '<', $end)
             ->select('id', 'details')->lazyById();
         $counts = [];
