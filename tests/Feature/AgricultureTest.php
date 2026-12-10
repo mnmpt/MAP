@@ -4,14 +4,43 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AgricultureTest extends TestCase
 {
     use RefreshDatabase;
+
+    #[DataProvider('approvedAccountTypes')]
+    public function test_each_approved_account_type_can_sign_in_and_open_its_workspace(string $sector, string $destination): void
+    {
+        $user = User::factory()->create(['sector' => $sector]);
+        $landing = $sector === 'head' ? '/' : '/sector/'.$sector;
+
+        $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertRedirect($landing);
+        $this->assertAuthenticatedAs($user);
+        $this->followingRedirects()->get($landing)->assertOk()->assertViewIs('agriculture');
+        $this->get($destination)->assertOk();
+        $this->post('/logout')->assertRedirect('/login');
+        $this->assertGuest();
+    }
+
+    public static function approvedAccountTypes(): array
+    {
+        return [
+            'Agriculture Head' => ['head', '/'],
+            'Corn' => ['corn', '/sector/corn'],
+            'Rice' => ['rice', '/sector/rice'],
+            'Livestock' => ['livestock', '/sector/livestock'],
+            'High Value Crops' => ['high-value-crops', '/sector/high-value-crops'],
+            'Fisheries' => ['fisheries', '/sector/fisheries'],
+            'Pet Vaccination' => ['vaccine', '/sector/vaccine'],
+            'Fertilizer' => ['fertilizer', '/sector/fertilizer'],
+            'Farmers' => ['farmers', '/farmers/directory'],
+        ];
+    }
 
     public function test_head_can_add_a_registered_farmer_from_the_profiles_page(): void
     {
@@ -41,22 +70,16 @@ class AgricultureTest extends TestCase
     {
         $owner = User::factory()->create(['sector' => 'rice']);
         $peer = User::factory()->create(['sector' => 'rice']);
-        $header = "source_id,record_date,name,area,hectares,quantity\n";
-        $csv = $header."shared,2026-05-01,Original Farm,North,1,20\n";
-
-        $this->actingAs($owner)->post('/rice/import', [
-            'csv' => UploadedFile::fake()->createWithContent('rice.csv', $csv),
-        ])->assertSessionHasNoErrors();
+        $this->actingAs($owner)->postJson('/sector/rice', [
+            'submission_id' => (string) Str::uuid(), 'record_date' => '2026-05-01',
+            'name' => 'Original Farm', 'area' => 'North', 'hectares' => 1, 'quantity' => 20,
+        ])->assertOk();
         $record = DB::table('agriculture_records')->where('user_id', $owner->id)->first();
         $this->actingAs($peer)->get('/sector/rice?year=2026')->assertOk()
             ->assertSee('Original Farm')
             ->assertDontSee('id="record-'.$record->id.'"', false);
         $this->patchJson('/sector/rice/'.$record->id)->assertNotFound();
         $this->deleteJson('/sector/rice/'.$record->id)->assertNotFound();
-        $this->post('/rice/import', [
-            'csv' => UploadedFile::fake()->createWithContent('rice.csv', $header
-                ."new,2026-05-01,New Farm,North,1,10\nshared,2026-05-01,Changed Farm,North,1,90\n"),
-        ])->assertSessionHasErrors('csv');
         $this->assertDatabaseCount('agriculture_records', 1);
         $this->assertDatabaseHas('agriculture_records', ['id' => $record->id, 'details' => $record->details]);
     }
@@ -67,9 +90,10 @@ class AgricultureTest extends TestCase
         $peer = User::factory()->create(['sector' => 'rice']);
         $head = User::factory()->create(['sector' => 'head']);
         $this->actingAs($employee)->get('/sector/rice')->assertOk()->assertSee('Confirm resignation');
-        $this->post('/rice/import', ['csv' => UploadedFile::fake()->createWithContent(
-            'rice.csv', "source_id,record_date,name,area,hectares,quantity\narchive,2026-05-01,Archived Farm,North,1,25\n"
-        )])->assertSessionHasNoErrors();
+        $this->postJson('/sector/rice', [
+            'submission_id' => (string) Str::uuid(), 'record_date' => '2026-05-01',
+            'name' => 'Archived Farm', 'area' => 'North', 'hectares' => 1, 'quantity' => 25,
+        ])->assertOk();
 
         $this->post('/resign')->assertRedirect('/login');
         $this->assertGuest();
@@ -603,11 +627,20 @@ class AgricultureTest extends TestCase
     public function test_statistical_reports_rank_the_top_three_barangays_in_each_sector(): void
     {
         $this->actingAs(User::factory()->create(['sector' => 'rice']));
-        $csv = "source_id,record_date,name,area,hectares,quantity\n"
-            ."a,2026-05-01,Farm A,North,1,20\nb,2026-05-01,Farm B,north,1,125\n"
-            ."c,2026-05-01,Farm C,South,1,90\nd,2026-05-01,Farm D,East,1,200\n"
-            ."e,2026-08-01,Farm E,Outside,1,500\nf,2026-05-01,Farm F,West,1,50\n";
-        $this->post('/rice/import', ['csv' => UploadedFile::fake()->createWithContent('rice.csv', $csv)])->assertSessionHasNoErrors();
+        $harvests = [
+            ['Farm A', 'North', 20, '2026-05-01'],
+            ['Farm B', 'north', 125, '2026-05-01'],
+            ['Farm C', 'South', 90, '2026-05-01'],
+            ['Farm D', 'East', 200, '2026-05-01'],
+            ['Farm E', 'Outside', 500, '2026-08-01'],
+            ['Farm F', 'West', 50, '2026-05-01'],
+        ];
+        foreach ($harvests as [$name, $area, $quantity, $date]) {
+            $this->postJson('/sector/rice', [
+                'submission_id' => (string) Str::uuid(), 'record_date' => $date,
+                'name' => $name, 'area' => $area, 'hectares' => 1, 'quantity' => $quantity,
+            ])->assertOk();
+        }
 
         $this->get('/reports?sector=rice&year=2026&quarter=2')->assertOk()
             ->assertSeeInOrder(['id="report-sector-rice"', 'Most Highest Harvest Barangay', 'East', 'North', 'South'], false)
@@ -619,17 +652,21 @@ class AgricultureTest extends TestCase
         }
     }
 
-    public function test_imported_rice_harvests_update_by_source_and_show_period_change(): void
+    public function test_rice_harvests_show_period_change_without_file_imports(): void
     {
         $this->actingAs(User::factory()->create(['sector' => 'rice']));
-        $header = "source_id,record_date,name,area,hectares,quantity\n";
-        $initial = $header."a,2026-03-01,Farm A,North,1,100\nb,2026-05-01,Farm B,South,2,130\n";
-        $update = $header."b,2026-05-01,Farm B,South,2,160\n";
-
-        $this->post('/rice/import', ['csv' => UploadedFile::fake()->createWithContent('rice.csv', $initial)])->assertSessionHasNoErrors();
-        $this->post('/rice/import', ['csv' => UploadedFile::fake()->createWithContent('rice.csv', $update)])->assertSessionHasNoErrors();
+        foreach ([['2026-03-01', 100], ['2026-05-01', 160]] as [$date, $quantity]) {
+            $this->postJson('/sector/rice', [
+                'submission_id' => (string) Str::uuid(), 'record_date' => $date,
+                'name' => 'Farm A', 'area' => 'North', 'hectares' => 1, 'quantity' => $quantity,
+            ])->assertOk();
+        }
         $this->assertDatabaseCount('agriculture_records', 2);
-        $this->get('/sector/rice?year=2026&quarter=2')->assertOk()->assertSee('Increased by 60.00 kg');
+        $this->post('/rice/import')->assertNotFound();
+        $this->get('/sector/rice?year=2026&quarter=2')->assertOk()
+            ->assertDontSee('Import rice harvest CSV')->assertSee('Increased by 60.00 kg');
+        $this->get('/reports?sector=rice&year=2026&quarter=2&format=pdf')
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->get('/reports?sector=rice&year=2026&quarter=2')->assertOk()
             ->assertSeeInOrder(['id="report-sector-rice"', 'class="report-charts"', 'Rice harvest by month', 'Rice harvest comparison', 'Increased by 60.00 kg', 'class="cards"'], false)
             ->assertDontSee('id="report-sector-livestock"', false);

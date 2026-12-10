@@ -18,7 +18,6 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
-use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpFoundation\Response;
 
 class AgricultureController extends Controller
@@ -353,65 +352,6 @@ class AgricultureController extends Controller
         abort_unless($deleted === 1, 404);
 
         return $request->expectsJson() ? response()->json(['message' => 'Record removed.']) : back()->with('notice', 'Record removed.');
-    }
-
-    public function import(Request $request): RedirectResponse
-    {
-        $this->authorizeWrite($request, 'rice');
-        $file = $request->validate(['csv' => 'required|file|extensions:csv|mimes:csv,txt|max:2048'])['csv'];
-        $csv = new \SplFileObject($file->getRealPath());
-        $csv->setFlags(\SplFileObject::READ_CSV | \SplFileObject::SKIP_EMPTY | \SplFileObject::DROP_NEW_LINE);
-        $csv->setCsvControl(',', '"', '');
-        $header = $csv->fgetcsv();
-        if (! is_array($header)) {
-            throw ValidationException::withMessages(['csv' => 'The file contains no harvest records.']);
-        }
-        $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', $header[0] ?? '');
-        $expected = ['source_id', 'record_date', 'name', 'area', 'hectares', 'quantity'];
-        if ($header !== $expected) {
-            throw ValidationException::withMessages(['csv' => 'Use the column names shown in the import panel.']);
-        }
-
-        $rows = [];
-        while (! $csv->eof()) {
-            $row = $csv->fgetcsv();
-            if ($row === false || $row === [null]) {
-                continue;
-            }
-            if (count($rows) >= 5000 || count($row) !== count($expected)) {
-                throw ValidationException::withMessages(['csv' => 'Use up to 5,000 rows, with six columns on each row.']);
-            }
-            $input = array_combine($expected, array_map('trim', $row));
-            if ($input['source_id'] === '' || strlen($input['source_id']) > 160 || isset($rows[$input['source_id']])) {
-                throw ValidationException::withMessages(['csv' => 'Every row must have a unique source ID of up to 160 bytes.']);
-            }
-            $rows[$input['source_id']] = $this->validateRecord($input, 'rice');
-        }
-
-        if ($rows === []) {
-            throw ValidationException::withMessages(['csv' => 'The file contains no harvest records.']);
-        }
-
-        DB::transaction(function () use ($rows, $request): void {
-            foreach ($rows as $source => $data) {
-                $id = Uuid::uuid5(Uuid::NAMESPACE_URL, 'agriculture-rice:'.$source)->toString();
-                $values = $this->recordValues($data, $request->user()->id, 'rice', $id);
-                $values['source_key'] = (string) $source;
-                if ($this->records()->insertOrIgnore($values)) {
-                    continue;
-                }
-
-                $existing = $this->records()->where('sector', 'rice')->where('source_key', (string) $source)
-                    ->where('user_id', $request->user()->id);
-                if ($existing->lockForUpdate()->first(['id']) === null) {
-                    throw ValidationException::withMessages(['csv' => 'This file contains a source ID that belongs to another account.']);
-                }
-
-                $existing->update(array_intersect_key($values, array_flip(['record_date', 'details', 'updated_at'])));
-            }
-        });
-
-        return back()->with('notice', count($rows).' rice records imported.');
     }
 
     public function reports(Request $request): View|Response
@@ -973,7 +913,7 @@ class AgricultureController extends Controller
                 'Areas served' => $records->pluck('area')->unique()->count(),
             ],
             'fertilizer' => ['Bags allocated' => $quantity, 'Bags collected' => $bagsCollected, 'Bags pending' => $quantity - $bagsCollected],
-            'rice' => ['Harvest (kg)' => round($quantity, 2), 'Area harvested (ha)' => $area = round($records->sum('hectares'), 4), 'Yield (kg/ha)' => $area ? round($quantity / $area, 2) : '—'],
+            'rice' => ['Harvest (kg)' => round($quantity, 2), 'Area harvested (ha)' => round($records->sum('hectares'), 4)],
             'farmers' => ['Farmer types' => $records->pluck('type')->map(fn (string $type) => mb_strtolower($type))->unique()->count()],
         };
     }

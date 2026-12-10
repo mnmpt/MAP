@@ -221,16 +221,6 @@
             @endif
 
             @if (isset($sector))
-                @if ($sector === 'rice' && $canManageRecords)
-                    <details class="panel import">
-                        <summary>Import rice harvest CSV</summary>
-                        <p>Use this header and supply harvest dates as YYYY-MM-DD and quantities in kilograms. Reusing a source ID updates that harvest.</p>
-                        <code>source_id,record_date,name,area,hectares,quantity</code>
-                        <form class="filters" method="post" enctype="multipart/form-data" action="{{ route('rice.import') }}">
-                            @csrf <label>CSV file <input name="csv" type="file" accept=".csv,text/csv" required></label><button>Import records</button>
-                        </form>
-                    </details>
-                @endif
                 <section class="panel data" @if ($sector === 'corn') id="monthly-planting-accomplishment" aria-labelledby="monthly-planting-title" @endif>
                     <div class="section-head">
                     @if ($sector === 'corn')

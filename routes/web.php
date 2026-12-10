@@ -18,7 +18,6 @@ Route::middleware(['auth', 'can:access-workspace'])->controller(AgricultureContr
     Route::post('/sector/{sector}', 'store')->name('records.store');
     Route::patch('/sector/{sector}/{record}', 'update')->whereNumber('record')->name('records.update');
     Route::delete('/sector/{sector}/{record}', 'destroy')->whereNumber('record')->name('records.destroy');
-    Route::post('/rice/import', 'import')->name('rice.import');
     Route::get('/reports', 'reports')->name('reports');
     Route::get('/farmers/directory', 'farmerDirectory')->name('farmers.directory');
     Route::get('/access', 'access')->name('access');
