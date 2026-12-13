@@ -12,8 +12,8 @@ $cornVarieties = [
 
 $cornAreas = [];
 foreach ($cornVarieties as $key => $label) {
-    $cornAreas[$key.'_yellow'] = [$label.' yellow area (ha)', 'nullable|numeric|min:0|max:100000000|decimal:0,4'];
-    $cornAreas[$key.'_white'] = [$label.' white area (ha)', 'nullable|numeric|min:0|max:100000000|decimal:0,4'];
+    $cornAreas[$key.'_yellow'] = [$label.' yellow area (ha)', 'nullable|numeric|min:0|max:100000000', 'land-area'];
+    $cornAreas[$key.'_white'] = [$label.' white area (ha)', 'nullable|numeric|min:0|max:100000000', 'land-area'];
 }
 
 return [
@@ -76,11 +76,11 @@ return [
     ]],
     'vaccine' => ['Pet Vaccination', '🐾', 'Manually record vaccinations and track doses administered.', [
         'name' => ['Pet owner', 'required|string|max:160'],
-        'contact' => ['Pet owner contact number', 'nullable|string|max:40'],
+        'area' => ['Barangay', 'required|string|max:100'],
+        'contact' => ['Contact Number', 'nullable|string|max:40'],
         'species' => ['Animal type', 'required|string|max:100'],
         'vaccine' => ['Vaccination type', 'required|string|max:100'],
         'quantity' => ['Doses administered', 'required|integer|min:1|max:100000000'],
-        'area' => ['Barangay', 'required|string|max:100'],
     ]],
     'fisheries' => ['Fisheries', '🐟', 'Record fingerling distributions and the areas served.', [
         'name' => ['Farmer name', 'required|string|max:160'],
@@ -88,7 +88,7 @@ return [
         'species' => ['Fingerling species', 'required|string|max:100'],
         'quantity' => ['Fingerlings distributed', 'required|integer|min:1|max:100000000'],
         'fingerlings_loaded' => ['Fingerlings loaded', 'nullable|integer|min:1|max:100000000'],
-        'hectares' => ['Farm area (ha)', 'required|numeric|min:0|max:100000000'],
+        'hectares' => ['Farm area (ha)', 'required|numeric|min:0|max:100000000', 'land-area'],
     ], [
         'transaction' => ['Transaction', 'nullable|in:Dispersal,Sold'],
         'gender' => ['Gender', 'nullable|in:M,F'],
@@ -117,7 +117,8 @@ return [
         'name' => ["Farm's name", 'required|string|max:160'],
         'farmer_name' => ['Farmer name (if applicable)', 'nullable|string|max:160'],
         'area' => ['Barangay', 'required|string|max:100'],
-        'hectares' => ['Area harvested (ha)', 'required|numeric|gt:0|max:100000000'],
+        'hectares' => ['Area harvested (ha)', 'required|numeric|gt:0|max:100000000', 'land-area'],
+        'season' => ['Season', 'nullable|in:Wet,Dry'],
         'quantity' => ['Harvest quantity (kg)', 'required|numeric|min:0|max:100000000'],
     ]],
     'corn' => ['Corn Program', '🌽', 'Track monthly corn planting by farmer, barangay and variety.', [
@@ -134,8 +135,8 @@ return [
         'area' => ['Barangay', 'required|string|max:100'],
         'commodity' => ['Commodity / variety', 'required|string|max:100'],
         'vegetable_type' => ['Vegetable type', 'exclude_unless:crop,vegetable|nullable|string|max:100'],
-        'hectares' => ['Area (ha)', 'required|numeric|min:0|max:1000000|decimal:0,4'],
-        'expansion' => ['Expansion (ha)', 'exclude_unless:crop,banana|nullable|numeric|min:0|max:1000000|decimal:0,4'],
+        'hectares' => ['Area (ha)', 'required|numeric|min:0|max:1000000', 'land-area'],
+        'expansion' => ['Expansion (ha)', 'exclude_unless:crop,banana|nullable|numeric|min:0|max:1000000', 'land-area'],
         'frequency' => ['Frequency of harvest', 'required|integer|min:0|max:10000'],
         'quantity' => ['Production harvested (kg)', 'required|numeric|min:0|max:1000000|decimal:0,3'],
         'price' => ['Price per kilogram (PHP)', 'required|numeric|min:0|max:1000000|decimal:0,2'],
@@ -147,9 +148,13 @@ return [
         'banana' => 'Variety of Banana',
     ]],
     'farmers' => ['Farmers Masterlist', '👥', 'Maintain personal, farm ownership and farming activity records.', [
+        'reference_number' => ['Reference number', 'nullable|string|max:100'],
         'name' => ['Full name', 'required|string|max:160'],
-        'area' => ['Address', 'required|string|max:200'],
+        'gender' => ['Gender', 'nullable|string|max:60'],
+        'birth_date' => ['Date of Birth', 'nullable|date_format:Y-m-d|before_or_equal:today'],
         'barangay' => ['Barangay (for matching service records)', 'nullable|string|max:100'],
+        'municipality' => ['Municipality', 'nullable|string|max:100'],
+        'province' => ['Province', 'nullable|string|max:100'],
         'contact' => ['Contact number', 'nullable|string|max:40'],
         'type' => ['Farmer type (corn, rice, etc.)', 'required|string|max:100'],
         'assets' => ['Land, livestock, equipment or other assets owned', 'nullable|string|max:500'],

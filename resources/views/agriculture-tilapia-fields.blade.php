@@ -17,7 +17,10 @@
         @endforeach
     </select>
 </label>
-<label>Area (sq. m.) <input name="area_sqm" type="number" min="0" max="1000000000000" step="any" value="{{ isset($details['hectares']) ? $details['hectares'] * 10000 : '' }}" required></label>
+<div class="land-area-field">
+    <label>Area <input name="hectares" type="number" min="0" step="any" value="{{ $details['hectares'] ?? '' }}" required></label>
+    @include('agriculture-area-unit', ['field' => 'hectares', 'label' => 'Area'])
+</div>
 <label>Number of fingerlings <input name="quantity" type="number" min="1" max="100000000" value="{{ $details['quantity'] ?? '' }}" required></label>
 <label>Fingerlings loaded <input name="fingerlings_loaded" type="number" min="1" max="100000000" value="{{ $details['fingerlings_loaded'] ?? '' }}"></label>
 <label>Deaths <input name="deaths" type="number" min="0" max="100000000" value="{{ $details['deaths'] ?? 0 }}"></label>

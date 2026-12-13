@@ -25,7 +25,7 @@
                 </tbody>
             </table>
         </div>
-        {{ $archivedRecords->links('pagination::simple-bootstrap-4') }}
+        @include('agriculture-pagination', ['paginator' => $archivedRecords])
     @else
         <div class="table-wrap" tabindex="0" role="region" aria-label="Resigned employees">
             <table>
@@ -43,6 +43,6 @@
                 </tbody>
             </table>
         </div>
-        {{ $employees->links('pagination::simple-bootstrap-4') }}
+        @include('agriculture-pagination', ['paginator' => $employees])
     @endif
 </section>

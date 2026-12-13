@@ -25,41 +25,45 @@
             </tbody>
         </table>
     </div>
-    @if ($farmerList->hasPages())<div class="pagination">{{ $farmerList->links('pagination::simple-bootstrap-4') }}</div>@endif
+    @include('agriculture-pagination', ['paginator' => $farmerList])
 </section>
 
 @foreach ($farmerList as $farmer)
-    <dialog id="farmer-{{ $loop->index }}" aria-labelledby="farmer-title-{{ $loop->index }}">
-        <h2 id="farmer-title-{{ $loop->index }}">{{ $farmer['name'] }}</h2>
-        @if ($farmer['barangays'] !== '')<p><strong>Recorded barangays</strong> · {{ $farmer['barangays'] }}</p>@endif
+    <dialog id="farmer-{{ $loop->index }}" aria-labelledby="farmer-title-{{ $loop->index }}" data-history-pages>
+        <h2 id="farmer-title-{{ $loop->index }}">
+            @if ($farmer['profileUrl'] !== null)
+                <a href="{{ $farmer['profileUrl'] }}">{{ $farmer['name'] }}</a>
+            @else
+                {{ $farmer['name'] }}
+            @endif
+        </h2>
+        <p><strong>Registration status</strong> <span @class(['badge', 'approved' => $farmer['registered']])>{{ $farmer['registered'] ? 'Farmer' : 'Not registered' }}</span></p>
         <p>Service history</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Farmer service history">
             <table>
                 <thead><tr><th scope="col">Date</th><th scope="col">Sector</th><th scope="col">Barangay</th><th scope="col">Service</th></tr></thead>
-                <tbody>
-                    @foreach ($farmer['history'] as $service)
+                @foreach ($farmer['history']->chunk(10) as $services)
+                    <tbody data-history-page>
+                    @foreach ($services as $service)
                         <tr>
                             <td>{{ $service['date'] }}</td><td>{{ $modules[$service['sector']][0] }}</td>
                             <td>{{ $service['barangay'] ?? '—' }}</td>
-                            <td>
-                                @if (!empty($service['details']))
-                                    <details>
-                                        <summary>{{ $service['service'] }}</summary>
-                                        <dl>
-                                            @foreach ($service['details'] as $label => $value)
-                                                <dt><strong>{{ $label }}</strong></dt><dd>{{ $value }}</dd>
-                                            @endforeach
-                                        </dl>
-                                    </details>
-                                @else
-                                    {{ $service['service'] }}
-                                @endif
-                            </td>
+                            <td><a href="{{ $service['url'] }}">{{ $service['service'] }}</a></td>
                         </tr>
                     @endforeach
-                </tbody>
+                    </tbody>
+                @endforeach
             </table>
         </div>
+        @if ($farmer['history']->count() > 10)
+            <div class="records-pagination" data-history-controls hidden>
+                <p data-history-count aria-live="polite"></p>
+                <div class="pagination">
+                    <button type="button" class="secondary" data-history-previous>Previous</button>
+                    <button type="button" class="secondary" data-history-next>Next</button>
+                </div>
+            </div>
+        @endif
         @if ($farmer['restricted'] !== [])
             <h3>History requiring access</h3>
             <ul class="stack">
