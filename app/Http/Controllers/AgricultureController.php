@@ -175,7 +175,8 @@ class AgricultureController extends Controller
         [$year, $quarter] = $this->period($request);
         $summary = $this->overviewSummary($visible, $year, $quarter);
         $previous = $this->previousRice($visible, $year, $quarter);
-        $recent = $this->records()->whereIn('sector', array_keys($visible))->latest()->limit(6)->get();
+        $recent = $this->records()->whereIn('sector', array_keys($visible))
+            ->latest()->orderByDesc('id')->paginate(6)->withQueryString();
 
         return view('agriculture', compact('visible', 'summary', 'recent', 'year', 'quarter', 'previous'));
     }
@@ -207,10 +208,12 @@ class AgricultureController extends Controller
         abort_unless(isset(config('agriculture')[$sector]), 404);
         abort_unless(isset($visible[$sector]), 403);
         [$year, $quarter] = $this->period($request);
-        $summary = $this->summary([$sector], $year, $quarter);
-        $previous = $this->previousRice(array_intersect_key($visible, [$sector => true]), $year, $quarter);
         $search = $request->validate(['q' => 'nullable|string|max:160'])['q'] ?? '';
         $query = $this->visibleRecords()->where('sector', $sector);
+        $recordId = $request->validate(['record_id' => 'nullable|integer|min:1'])['record_id'] ?? null;
+        if ($recordId !== null) {
+            $query->where('id', $recordId);
+        }
         $format = $request->validate(['format' => ['nullable', 'in:pdf']])['format'] ?? null;
         $livestockRegister = null;
         $poultryTotals = null;
@@ -222,14 +225,9 @@ class AgricultureController extends Controller
                 $query->whereNull('details->register');
             } else {
                 $query->where('details->register', $livestockRegister);
-                if ($livestockRegister !== 'vaccination') {
-                    $query->where('record_date', '>=', Carbon::create($year, 1, 1)->toDateString())
-                        ->where('record_date', '<', Carbon::create($year + 1, 1, 1)->toDateString());
-                }
             }
         }
         $tilapiaRegister = $sector === 'fisheries' && $request->query('register') === 'tilapia';
-        abort_if($format !== null && ! ($sector === 'corn' || $tilapiaRegister), 404);
         if ($tilapiaRegister) {
             $query->whereLike('details->species', 'Tilapia');
         }
@@ -238,12 +236,6 @@ class AgricultureController extends Controller
         $crop = null;
         $barangay = '';
         $monthlyAccomplished = $sector === 'high-value-crops' && $request->query('report') === 'monthly-accomplished';
-        $financialReport = $sector === 'high-value-crops' && $request->query('report') === 'financial';
-        if ($financialReport) {
-            $start = Carbon::create($year, $quarter ? $quarter * 3 - 2 : 1, 1);
-            $query->where('record_date', '>=', $start->toDateString())
-                ->where('record_date', '<', $start->addMonths($quarter ? 3 : 12)->toDateString());
-        }
         if ($sector === 'high-value-crops') {
             $filters = $request->validate([
                 'crop' => ['nullable', Rule::in(array_keys(config('agriculture.high-value-crops')[4]))],
@@ -258,12 +250,11 @@ class AgricultureController extends Controller
                 $query->where('details->area', $barangay);
             }
         }
-        if ($sector === 'corn' || $crop !== null || $monthlyAccomplished || $livestockRegister === 'vaccination') {
-            $month = $request->validate(['month' => 'nullable|date_format:Y-m'])['month']
-                ?? now('Asia/Manila')->format('Y-m');
-            $plantingMonth = Carbon::createFromFormat('!Y-m', $month);
-            $query->where('record_date', '>=', $plantingMonth->toDateString())
-                ->where('record_date', '<', $plantingMonth->copy()->addMonth()->toDateString());
+        $cropReport = $crop !== null || $monthlyAccomplished;
+        abort_if($format !== null && ! ($sector === 'corn' || $tilapiaRegister || $cropReport || $livestockRegister !== null), 404);
+        $month = $request->validate(['month' => 'nullable|date_format:Y-m'])['month'] ?? null;
+        if ($month === null && ($sector === 'corn' || $crop !== null || $monthlyAccomplished || $livestockRegister === 'vaccination')) {
+            $month = now('Asia/Manila')->format('Y-m');
         }
         if ($search !== '') {
             $query->where(fn (Builder $query) => $query->whereLike('details->name', '%'.$search.'%')
@@ -272,6 +263,23 @@ class AgricultureController extends Controller
         }
         if ($sector === 'fertilizer' && in_array($request->query('status'), ['Collected', 'Pending'], true)) {
             $query->where('details->status', $request->query('status'));
+        }
+        if ($month !== null) {
+            $plantingMonth = Carbon::createFromFormat('!Y-m', $month);
+            $start = $plantingMonth->toDateString();
+            $end = $plantingMonth->copy()->addMonth()->toDateString();
+        } else {
+            [$start, $end] = $this->periodBounds($year, $livestockRegister === null ? $quarter : 0);
+        }
+        $query->where('record_date', '>=', $start)->where('record_date', '<', $end);
+        $canWrite = $this->canWriteSector($request->user(), $sector);
+        $vaccinationColumns = $livestockRegister === 'vaccination' ? $this->vaccinationColumns($canWrite) : [];
+        if ($vaccinationColumns !== [] && $format === 'pdf') {
+            return $this->livestockVaccinationPdfReport(
+                $plantingMonth,
+                $query->orderByDesc('record_date')->orderByDesc('id')->get(['record_date', 'details']),
+                $vaccinationColumns,
+            );
         }
         if ($sector === 'corn') {
             $plantingTotals = $this->cornAreas((clone $query)->select('id', 'details')->lazyById()
@@ -289,6 +297,19 @@ class AgricultureController extends Controller
                 $this->canWriteSector($request->user(), $sector),
             );
         }
+        if ($livestockRegister === 'routine-services' && $format === 'pdf') {
+            return $this->routineServicesPdfReport(
+                $query->orderByDesc('record_date')->orderByDesc('id')->get(['record_date', 'details']),
+                $this->canWriteSector($request->user(), $sector),
+            );
+        }
+        if ($cropReport && $format === 'pdf') {
+            $reportRecords = $query->orderByDesc('record_date')->orderByDesc('id')->get(['details']);
+
+            return $monthlyAccomplished
+                ? $this->monthlyAccomplishedPdfReport($plantingMonth, $barangay, $reportRecords)
+                : $this->cropPdfReport($crop, $plantingMonth, $barangay, $reportRecords);
+        }
         if ($livestockRegister === 'poultry-farms') {
             $poultryTotals = (clone $query)->select('id', 'details')->lazyById()->reduce(
                 function (array $totals, object $record): array {
@@ -298,14 +319,27 @@ class AgricultureController extends Controller
                 },
                 [0, 0],
             );
+            if ($format === 'pdf') {
+                return $this->poultryFarmsPdfReport(
+                    $year,
+                    $query->orderByDesc('record_date')->orderByDesc('id')->get(['details']),
+                    $poultryTotals,
+                );
+            }
+        }
+        if ($livestockRegister === null) {
+            $summary = $this->summarize([$sector], collect([$sector => (clone $query)->get(['details'])]));
+        } else {
+            $summary = [$sector => ['Records' => (clone $query)->count()]];
         }
         $records = $query->orderByDesc('record_date')->orderByDesc('id')->paginate(15)->withQueryString();
-        $canWrite = $this->canWriteSector($request->user(), $sector);
-        $canCreate = ! $financialReport && $this->canCreateRecord($request->user(), $sector)
+        $farmerProfileUrls = $sector !== 'farmers' && isset($visible['farmers'])
+            ? $this->farmerProfileUrls($sector, $records->items()) : [];
+        $canCreate = $this->canCreateRecord($request->user(), $sector)
             && ($request->user()->sector !== 'head' || $sector === 'farmers');
         $canManageRecords = $canCreate && $request->user()->sector !== 'head';
 
-        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'previous', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'financialReport', 'livestockRegister', 'poultryTotals'));
+        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'farmerProfileUrls', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals', 'vaccinationColumns'));
     }
 
     public function store(Request $request, string $sector): JsonResponse|RedirectResponse
@@ -331,6 +365,9 @@ class AgricultureController extends Controller
         }
         if ($sector === 'high-value-crops' && ! array_key_exists('remarks', $data)) {
             $data['remarks'] = json_decode($current->details, true)['remarks'] ?? null;
+        }
+        if ($sector === 'farmers') {
+            $data += array_intersect_key(json_decode($current->details, true), ['area' => true]);
         }
         $revision = $request->validate(['revision' => 'required|string|max:80'])['revision'];
         $values = $this->recordValues($data, $current->user_id, $sector, $current->submission_id);
@@ -403,11 +440,18 @@ class AgricultureController extends Controller
 
             $directory[$key] ??= ['name' => $name, 'history' => [], 'restricted' => []];
             $barangay = $record->sector === 'farmers' ? ($details['barangay'] ?? null) : ($details['area'] ?? null);
+            $recordUrl = $this->sectorRecordUrl($record, match ($record->sector) {
+                'farmers' => ['profiles' => 1],
+                'livestock' => ['register' => $details['register'] ?? null],
+                'fisheries' => strcasecmp($details['species'] ?? '', 'Tilapia') === 0 ? ['register' => 'tilapia'] : [],
+                'high-value-crops' => ['crop' => $details['crop'] ?? null],
+                default => [],
+            });
             $directory[$key]['history'][] = [
                 'date' => $record->record_date,
                 'sector' => $record->sector,
                 'barangay' => $barangay,
-                'details' => $this->farmerServiceDetails($record->sector, $details),
+                'url' => $recordUrl,
                 'service' => match ($record->sector) {
                     'livestock' => match ($details['register'] ?? null) {
                         'routine-services' => 'Routine animal health service',
@@ -424,7 +468,7 @@ class AgricultureController extends Controller
                 },
             ];
             if ($record->sector === 'fertilizer' && ($details['status'] ?? null) === 'Collected' && ! empty($details['collected_at'])) {
-                $directory[$key]['history'][] = ['date' => $details['collected_at'], 'sector' => 'fertilizer', 'barangay' => $barangay, 'service' => 'Fertilizer collected'];
+                $directory[$key]['history'][] = ['date' => $details['collected_at'], 'sector' => 'fertilizer', 'barangay' => $barangay, 'service' => 'Fertilizer collected', 'url' => $recordUrl];
             }
             if ($record->sector === 'livestock' && ! empty($details['unloaded_at'])) {
                 $directory[$key]['history'][] = [
@@ -432,6 +476,7 @@ class AgricultureController extends Controller
                     'sector' => 'livestock',
                     'barangay' => $barangay,
                     'service' => 'Livestock harvest',
+                    'url' => $recordUrl,
                 ];
             }
         }
@@ -454,6 +499,9 @@ class AgricultureController extends Controller
         }
         foreach ($entries as &$farmer) {
             $farmer['history'] = collect($farmer['history'])->sortByDesc('date')->values();
+            $farmer['profileUrl'] = $farmer['history']->firstWhere('sector', 'farmers')['url'] ?? null;
+            $farmer['registered'] = $farmer['profileUrl'] !== null
+                || array_key_exists('farmers', $farmer['restricted']);
             $farmer['barangays'] = $farmer['history']->pluck('barangay')->filter()
                 ->unique(fn (string $barangay) => Str::lower(Str::squish($barangay)))->implode(', ');
         }
@@ -464,6 +512,52 @@ class AgricultureController extends Controller
 
         return response()->view('agriculture', compact('visible', 'farmerList', 'search'))
             ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function sectorRecordUrl(object $record, array $options): string
+    {
+        return route('sector', [
+            'sector' => $record->sector,
+            'record_id' => $record->id,
+            'year' => substr($record->record_date, 0, 4),
+            'month' => substr($record->record_date, 0, 7),
+        ] + $options).'#sector-record-'.$record->id;
+    }
+
+    private function farmerProfileUrls(string $sector, array $records): array
+    {
+        $recordIdsByName = [];
+        foreach ($records as $record) {
+            [, $key] = $this->farmerIdentity($sector, json_decode($record->details, true));
+            if ($key !== '') {
+                $recordIdsByName[$key][] = $record->id;
+            }
+        }
+
+        $urls = [];
+        if ($recordIdsByName === []) {
+            return $urls;
+        }
+
+        $profiles = $this->visibleRecords()->where('sector', 'farmers')
+            ->select('id', 'sector', 'record_date', 'details->name as name')->lazyByIdDesc();
+        foreach ($profiles as $profile) {
+            [, $key] = $this->farmerIdentity('farmers', (array) $profile);
+            if (! isset($recordIdsByName[$key])) {
+                continue;
+            }
+
+            $url = $this->sectorRecordUrl($profile, ['profiles' => 1]);
+            foreach ($recordIdsByName[$key] as $id) {
+                $urls[$id] = $url;
+            }
+            unset($recordIdsByName[$key]);
+            if ($recordIdsByName === []) {
+                break;
+            }
+        }
+
+        return $urls;
     }
 
     private function farmerIdentity(string $sector, array $details): array
@@ -481,26 +575,6 @@ class AgricultureController extends Controller
         $name = Str::squish($name);
 
         return [$name, Str::lower($name)];
-    }
-
-    private function farmerServiceDetails(string $sector, array $details): array
-    {
-        $module = config('agriculture')[$sector];
-        $fields = match ($sector) {
-            'livestock' => $module[4][$details['register'] ?? ''][1] ?? $module[3],
-            'fisheries' => $module[3] + $module[4],
-            default => $module[3],
-        };
-        $private = ['name', 'farmer_name', 'first_name', 'last_name', 'contact', 'address', 'birth_date', 'area', 'barangay',
-            'sex', 'gender', 'signature', 'purok', 'assets', 'ips', 'four_ps', 'pwd', 'osy', 'elderly', 'remarks', 'reason'];
-        $result = [];
-        foreach (array_diff_key($fields, array_flip($private)) as $key => [$label]) {
-            if (isset($details[$key]) && $details[$key] !== '') {
-                $result[$label] = $details[$key];
-            }
-        }
-
-        return $result;
     }
 
     public function access(Request $request): View
@@ -635,6 +709,19 @@ class AgricultureController extends Controller
         }
         if ($submission) {
             $rules['submission_id'] = 'required|uuid';
+        }
+        $areaFactors = ['ha' => 1, 'sqm' => 0.0001, 'acre' => 0.40468564224];
+        $areaFields = array_keys(array_filter($fields, fn (array $definition): bool => ($definition[2] ?? null) === 'land-area'));
+        $unitRules = [];
+        foreach ($areaFields as $field) {
+            $unitRules[$field.'_unit'] = ['nullable', 'string', Rule::in(array_keys($areaFactors))];
+        }
+        $units = Validator::make($input, $unitRules)->validate();
+        foreach ($areaFields as $field) {
+            $unit = $units[$field.'_unit'] ?? 'ha';
+            if ($unit !== 'ha' && is_numeric($input[$field] ?? null)) {
+                $input[$field] = (float) $input[$field] * $areaFactors[$unit];
+            }
         }
         $attributes = $sector === 'livestock' ? ['unloaded_at' => 'harvest time'] : [];
         $data = Validator::make($input, $rules, [], $attributes)->validate();
@@ -800,7 +887,22 @@ class AgricultureController extends Controller
                 };
             }
             $charts[$sector] = compact('title', 'unit', 'values');
-            $charts['top-barangays-'.$sector] = $this->barangayRankingChart($sector, $details);
+            if (! in_array($sector, ['fertilizer', 'vaccine', 'livestock'], true)) {
+                $charts['top-barangays-'.$sector] = $this->barangayRankingChart($sector, $details);
+            }
+            if ($sector === 'rice') {
+                $wet = $details->where('season', 'Wet');
+                $dry = $details->where('season', 'Dry');
+                $charts['rice-harvest-by-season'] = [
+                    'sector' => $sector,
+                    'title' => 'Rice harvest by season',
+                    'unit' => 'kg',
+                    'values' => $wet->isEmpty() && $dry->isEmpty() ? [] : [
+                        'Wet season' => $wet->isEmpty() ? null : round($wet->sum('quantity'), 2),
+                        'Dry season' => $dry->isEmpty() ? null : round($dry->sum('quantity'), 2),
+                    ],
+                ];
+            }
             if ($sector === 'high-value-crops') {
                 $cropsByMonth = $rows->groupBy(fn (object $row): int => (int) substr($row->record_date, 5, 2))
                     ->map(fn (Collection $monthRows): Collection => $monthRows->pluck('details')
@@ -849,14 +951,12 @@ class AgricultureController extends Controller
 
     private function barangayRankingChart(string $sector, Collection $records): array
     {
+        $rankingLimit = 10;
         [$metric, $unit] = match ($sector) {
             'rice' => ['Harvest (kg)', 'kg'],
             'high-value-crops' => ['Production (kg)', 'kg'],
-            'livestock' => ['Animals harvested', 'animals'],
             'corn' => ['Area planted (ha)', 'ha'],
             'fisheries' => ['Fingerlings distributed', 'fingerlings'],
-            'vaccine' => ['Doses administered', 'doses'],
-            'fertilizer' => ['Bags collected', 'bags'],
             'farmers' => ['Registered farmer profiles', 'profiles'],
         };
 
@@ -869,12 +969,12 @@ class AgricultureController extends Controller
                     ? $barangayRecords->count()
                     : $this->metrics($sector, $barangayRecords)[$metric],
             ])->filter(fn (int|float $value): bool => $value > 0)
-            ->sortKeys(SORT_NATURAL | SORT_FLAG_CASE)->sortDesc(SORT_NUMERIC)->take(3)->all();
+            ->sortKeys(SORT_NATURAL | SORT_FLAG_CASE)->sortDesc(SORT_NUMERIC)->take($rankingLimit)->all();
 
         return [
             'sector' => $sector,
-            'title' => 'Most Highest Harvest Barangay',
-            'description' => 'Top 3 barangays by '.Str::lower($metric),
+            'title' => 'Highest Harvest (Barangay)',
+            'description' => 'Top '.$rankingLimit.' barangays by '.Str::lower($metric),
             'unit' => $unit,
             'values' => $values,
         ];
@@ -951,8 +1051,8 @@ class AgricultureController extends Controller
             $details = json_decode($record->details, true);
             $row = [
                 $details['technician'] ?? '',
-                $index + 1,
                 $details['area'] ?? '',
+                $index + 1,
                 $details['name'] ?? '',
                 $details['gender'] ?? '',
                 $details['association'] ?? '',
@@ -989,12 +1089,12 @@ class AgricultureController extends Controller
         $footer[] = $totalWhite;
         $footer[] = $totalYellow + $totalWhite;
 
-        $columns = ['AT/s', 'No.', 'Barangay/s', 'Farmers', 'Gender', 'Association'];
+        $columns = ["AT/s\n(Name)", "Barangay/s\n(Name)", 'Number', "Farmers\n(Name)", 'Gender', 'Association'];
         $groups = [['', 6]];
-        $widths = [24, 10, 18, 26, 13, 20];
+        $widths = [26, 19, 12, 30, 12, 20];
         foreach ([...array_values($varieties), 'TOTAL'] as $variety) {
             $groups[] = [strtoupper($variety), 3];
-            array_push($columns, 'Yellow', 'White', 'Total');
+            array_push($columns, "Yellow\nArea\nPlanted\n(ha)", "White\nArea\nPlanted\n(ha)", "Total\nArea\nPlanted\n(ha)");
             array_push($widths, 12, 12, 12);
         }
 
@@ -1004,21 +1104,194 @@ class AgricultureController extends Controller
             $columns,
             [...$sheetRows, $footer],
             $widths,
-            groups: $groups,
+            headerGroups: [
+                [['', 6], [strtoupper($plantingMonth->format('F')), count($columns) - 6]],
+                $groups,
+            ],
+            highlightLastRow: true,
+        );
+    }
+
+    private function vaccinationColumns(bool $canWrite): array
+    {
+        return [
+            ['', [
+                ...($canWrite ? ['reason' => ['Reason', 12]] : []),
+                'record_date' => ['Date', 12],
+                ...($canWrite ? ['purok' => ['Purok', 9]] : []),
+                'area' => ['Barangay', 14],
+            ]],
+            ['Client information', [
+                'first_name' => ['First name', 13], 'last_name' => ['Last name', 13],
+                ...($canWrite ? ['sex' => ['Sex', 5], 'contact' => ['Contact no.', 13]] : []),
+            ]],
+            ['Animal information', [
+                'species' => ['Species', 10], 'animal_sex' => ['Sex', 5], 'animal_age' => ['Age', 8],
+                'animal_color' => ['Color', 9], 'animal_name' => ['Name', 12],
+                'breed' => ['Breed', 10], 'animal_birth_date' => ["Date of\nbirth", 12],
+            ]],
+            ['Vaccine information', [
+                'disease' => ['Disease', 11], 'vaccine_type' => ['Vaccine type', 12],
+                'lot_number' => ["Batch / lot\nnumber", 12], 'vaccine_source' => ['Vaccine source', 14],
+            ]],
+            ...($canWrite ? [['', ['remarks' => ['Remarks', 17]]]] : []),
+        ];
+    }
+
+    private function livestockVaccinationPdfReport(Carbon $month, Collection $records, array $groups): Response
+    {
+        $columns = array_merge(...array_column($groups, 1));
+        $rows = $records->map(function (object $record) use ($columns): array {
+            $details = ['record_date' => $record->record_date] + json_decode($record->details, true);
+
+            return array_map(fn (string $field) => $details[$field] ?? '', array_keys($columns));
+        })->all();
+
+        return $this->downloadPdfTable(
+            'livestock-vaccination-report-'.$month->format('Y-m').'.pdf',
+            ['Republic of the Philippines', 'Province of Davao del Sur', 'Municipality of Sulop', 'MUNICIPAL AGRICULTURE OFFICE', 'VACCINATION REPORT', 'For the month of '.$month->format('F Y')],
+            array_column($columns, 0),
+            $rows,
+            array_column($columns, 1),
+            headerGroups: [array_map(fn (array $group): array => [$group[0], count($group[1])], $groups)],
+            centerHeadings: true,
+        );
+    }
+
+    private function poultryFarmsPdfReport(int $year, Collection $records, array $totals): Response
+    {
+        $rows = $records->map(function (object $record, int $index): array {
+            $details = json_decode($record->details, true);
+            $government = $details['government'] ?? null;
+
+            return [
+                $index + 1, $details['name'] ?? '', $government === 'Yes' ? '/' : '', $government === 'No' ? '/' : '',
+                $details['purok'] ?? '', $details['area'] ?? '',
+                isset($details['heads']) ? number_format($details['heads']) : '',
+                isset($details['eggs']) ? number_format($details['eggs']) : '',
+                $details['remarks'] ?? '',
+            ];
+        })->all();
+        $rows[] = ['', 'TOTAL', '', '', '', '', number_format($totals[0]), number_format($totals[1]), ''];
+
+        return $this->downloadPdfTable(
+            'list-of-poultry-farms-'.$year.'.pdf',
+            ['Republic of the Philippines', 'Province of Davao del Sur', 'Municipality of Sulop', 'MUNICIPAL AGRICULTURE OFFICE', 'LIST OF POULTRY FARMS', 'CY '.$year],
+            ['No.', 'Name of Poultry Farm', 'Yes', 'No', 'Purok', 'Barangay', "Number of\nHeads", "Number of\nEggs", 'Remarks'],
+            $rows,
+            [6, 25, 6, 6, 11, 14, 12, 13, 25],
+            headerGroups: [[['', 2], ['Government', 2], ['Location', 2], ['', 3]]],
+            highlightLastRow: true,
+            centerHeadings: true,
+        );
+    }
+
+    private function routineServicesPdfReport(Collection $records, bool $canWrite): Response
+    {
+        $clientFields = $canWrite ? ['first_name', 'last_name', 'sex', 'contact'] : ['first_name', 'last_name'];
+        $columns = [
+            'Date', 'Barangay', 'First name', 'Last name', ...($canWrite ? ['Sex', 'Contact no.'] : []),
+            'Species', 'M', 'F', 'M', 'F', 'M', 'F', ...($canWrite ? ['Signature'] : []),
+        ];
+        $fields = [
+            'area', ...$clientFields, 'species', 'deworming_m', 'deworming_f',
+            'vitamins_m', 'vitamins_f', 'treatment_m', 'treatment_f', ...($canWrite ? ['signature'] : []),
+        ];
+        $rows = $records->map(function (object $record) use ($fields): array {
+            $details = json_decode($record->details, true);
+
+            return [$record->record_date, ...array_map(fn (string $field) => $details[$field] ?? '', $fields)];
+        })->all();
+
+        return $this->downloadPdfTable(
+            'routine-services-monitoring-report.pdf',
+            [
+                'Republic of the Philippines', 'Province of Davao del Sur', 'Municipality of Sulop',
+                'MUNICIPAL AGRICULTURE OFFICE', 'ROUTINE SERVICES MONITORING REPORT',
+            ],
+            $columns,
+            $rows,
+            [13, 17, 16, 16, ...($canWrite ? [6, 17] : []), 16, 7, 7, 7, 7, 7, 7, ...($canWrite ? [23] : [])],
+            headerGroups: [
+                [['', 2], ['Client information', count($clientFields)], ["Animal\ninformation", 1], ['Activity (no. of heads)', 6], ...($canWrite ? [['', 1]] : [])],
+                [['', 3 + count($clientFields)], ['Deworming', 2], ['Vitamin supplement', 2], ['Treatment', 2], ...($canWrite ? [['', 1]] : [])],
+            ],
+            centerHeadings: true,
+        );
+    }
+
+    private function monthlyAccomplishedPdfReport(Carbon $month, string $barangay, Collection $records): Response
+    {
+        $rows = $records->map(function (object $record): array {
+            $details = json_decode($record->details, true);
+
+            return [
+                $details['name'] ?? '',
+                $details['hectares'] ?? '',
+                $details['commodity'] ?? '',
+                $details['quantity'] ?? '',
+                isset($details['price']) ? number_format($details['price'], 2) : '',
+                $details['remarks'] ?? '',
+            ];
+        })->all();
+
+        return $this->downloadPdfTable(
+            'hvc-monthly-accomplishment-report-'.$month->format('Y-m').'.pdf',
+            [
+                'Republic of the Philippines',
+                'Province of Davao del Sur',
+                'MUNICIPALITY OF SULOP',
+                'MONTHLY ACCOMPLISHMENT REPORT',
+                'Month: '.$month->format('F Y').'    Barangay: '.($barangay === '' ? 'All barangays' : $barangay),
+            ],
+            ['Name', 'Area (ha)', 'Commodity', "Total Production\n(kg)", "Price per Kilo\n(PHP)", 'Remarks'],
+            $rows,
+            [27, 9, 16, 12, 11, 25],
+            centerHeadings: true,
+        );
+    }
+
+    private function cropPdfReport(string $crop, Carbon $month, string $barangay, Collection $records): Response
+    {
+        $banana = $crop === 'banana';
+        $columns = [
+            'Name of Farmer', config('agriculture.high-value-crops')[5][$crop], 'Ha.',
+            ...($banana ? ["Expansion\n(ha)"] : []),
+            "Frequency\nof Harvest", "Total Production\nHarvested (kg)",
+            "Price\n(PHP/kg)", "Gross Income\n(PHP)", "Expenses\n(PHP)", "Net Income\n(PHP)",
+        ];
+        $fields = ['name', 'commodity', 'hectares', ...($banana ? ['expansion'] : []), 'frequency', 'quantity'];
+        $rows = $records->map(function (object $record) use ($fields): array {
+            $details = json_decode($record->details, true);
+            $row = array_map(fn (string $field) => $details[$field] ?? '', $fields);
+            foreach (['price', 'gross_income', 'expenses', 'net_income'] as $field) {
+                $row[] = isset($details[$field]) ? number_format($details[$field], 2) : '';
+            }
+
+            return $row;
+        })->all();
+
+        return $this->downloadPdfTable(
+            $crop.'-production-report-'.$month->format('Y-m').'.pdf',
+            [strtoupper($crop).' PRODUCTION REPORT', 'Barangay: '.($barangay === '' ? 'All barangays' : $barangay).'    Month: '.$month->format('F Y')],
+            $columns,
+            $rows,
+            $banana ? [24, 17, 6, 9, 10, 14, 9, 11, 10, 11] : [25, 17, 7, 11, 13, 9, 11, 10, 11],
+            centerHeadings: true,
         );
     }
 
     private function tilapiaPdfReport(Collection $records, bool $canWrite): Response
     {
-        $columns = ['Date', 'Address (Barangay)', 'Name'];
+        $columns = ['Date', 'Name'];
         if ($canWrite) {
-            array_push($columns, 'Gender (M)', 'Gender (F)');
+            array_push($columns, 'M', 'F');
         }
-        array_push($columns, 'Fingerlings added', 'Deaths', 'Fingerlings sold');
+        array_push($columns, 'Barangay', 'Dispersal', 'Sold', 'Deaths');
         if ($canWrite) {
             array_push($columns, 'IPs', '4Ps', 'PWD', 'OSY', 'Elderly');
         }
-        array_push($columns, 'Area (sq. m.)', 'No. of Pcs. Received');
+        array_push($columns, "Area\n(sq. m.)", "No. of Pcs.\nReceived");
         if ($canWrite) {
             $columns[] = 'Signature';
         }
@@ -1026,7 +1299,7 @@ class AgricultureController extends Controller
         $rows = [];
         foreach ($records as $record) {
             $details = json_decode($record->details, true);
-            $row = [$record->record_date, $details['area'] ?? '', $details['name'] ?? ''];
+            $row = [Carbon::parse($record->record_date)->format('m/d/Y'), $details['name'] ?? ''];
             if ($canWrite) {
                 $gender = $details['gender'] ?? '';
                 array_push(
@@ -1038,9 +1311,10 @@ class AgricultureController extends Controller
             $transaction = $details['transaction'] ?? null;
             array_push(
                 $row,
-                $transaction === 'Dispersal' ? (int) ($details['quantity'] ?? 0) : 0,
+                $details['area'] ?? '',
+                $transaction !== 'Sold' ? (int) ($details['quantity'] ?? 0) : '',
+                $transaction === 'Sold' ? (int) ($details['quantity'] ?? 0) : '',
                 (int) ($details['deaths'] ?? 0),
-                $transaction === 'Sold' ? (int) ($details['quantity'] ?? 0) : 0,
             );
             if ($canWrite) {
                 foreach (['ips', 'four_ps', 'pwd', 'osy', 'elderly'] as $flag) {
@@ -1060,8 +1334,10 @@ class AgricultureController extends Controller
             ['Department of Agriculture Bureau of Fisheries and Aquatic Resources', 'PROVINCIAL TILAPIA NURSERY AND HATCHERY', 'Bansalan, Davao del Sur', 'TILAPIA FINGERLINGS DISPERSAL AND SOLD'],
             $columns,
             $rows,
-            $canWrite ? [14, 20, 26, 10, 10, 14, 10, 14, 8, 8, 8, 8, 8, 11, 14, 22] : [14, 20, 26, 16, 10, 16, 11, 14],
+            $canWrite ? [14, 31, 5, 5, 20, 13, 11, 10, 6, 6, 6, 6, 10, 13, 17, 23] : [14, 31, 20, 13, 11, 10, 13, 17],
+            headerGroups: $canWrite ? [[['', 2], ['Gender', 2], ['', count($columns) - 4]]] : [],
             footer: 'Prepared by: ___________________________',
+            centerHeadings: true,
         );
     }
 
@@ -1093,9 +1369,9 @@ class AgricultureController extends Controller
      * @param  list<string>  $columns
      * @param  list<list<mixed>>  $rows
      * @param  list<int>  $widths
-     * @param  list<array{string, int}>  $groups
+     * @param  list<list<array{string, int}>>  $headerGroups
      */
-    private function downloadPdfTable(string $filename, array $headings, array $columns, array $rows, array $widths, array $groups = [], ?string $footer = null): Response
+    private function downloadPdfTable(string $filename, array $headings, array $columns, array $rows, array $widths, array $headerGroups = [], ?string $footer = null, bool $highlightLastRow = false, bool $centerHeadings = false): Response
     {
         [$pageWidth, $pageHeight] = match (true) {
             count($columns) > 10 => [1191, 842],
@@ -1117,8 +1393,10 @@ class AgricultureController extends Controller
             $cells = [];
             foreach ($values as $index => $value) {
                 $cellWidth = $cellWidths[$index];
-                $capacity = max(1, (int) floor(($cellWidth - 8) / ($fontSize * .6)));
-                $value = preg_replace('/\s+/u', ' ', (string) $value) ?? '';
+                $padding = $header ? 6 : 8;
+                $capacity = max(1, (int) floor(($cellWidth - $padding) / ($fontSize * .6)));
+                $whitespace = $header ? '/[^\S\n]+/u' : '/\s+/u';
+                $value = preg_replace($whitespace, ' ', (string) $value) ?? '';
                 $encoded = mb_convert_encoding($value, 'Windows-1252', 'UTF-8');
                 $wrapped = wordwrap($encoded, $capacity, "\n", true);
                 $cells[] = explode("\n", mb_convert_encoding($wrapped, 'UTF-8', 'Windows-1252'));
@@ -1134,7 +1412,8 @@ class AgricultureController extends Controller
                 $width = $cellWidths[$index];
                 $commands .= "$x $bottom $width $height re S\n";
                 foreach ($lines as $line => $value) {
-                    $commands .= $text($value, $fontSize, $x + 4, $top - $fontSize - 4 - $line * $lineHeight);
+                    $inset = $header ? max(3, (int) (($width - mb_strlen($value) * $fontSize * .6) / 2)) : 4;
+                    $commands .= $text($value, $fontSize, $x + $inset, $top - $fontSize - 4 - $line * $lineHeight);
                 }
                 $x += $width;
             }
@@ -1146,11 +1425,12 @@ class AgricultureController extends Controller
         $tableTop = $pageHeight - $margin;
         foreach ($headings as $index => $heading) {
             $size = $index < 2 ? 13 : 10;
-            $pageHeading .= $text($heading, $size, $margin, $tableTop - $size, $index < 2 ? 'F2' : 'F1');
+            $x = $centerHeadings ? (int) (($pageWidth - mb_strlen($heading) * $size * .6) / 2) : $margin;
+            $pageHeading .= $text($heading, $size, $x, $tableTop - $size, ! $centerHeadings && $index < 2 ? 'F2' : 'F1');
             $tableTop -= $size + 6;
         }
         $tableTop -= 7;
-        if ($groups !== []) {
+        foreach ($headerGroups as $groups) {
             $columnIndex = 0;
             $groupWidths = [];
             foreach ($groups as [, $span]) {
@@ -1166,11 +1446,12 @@ class AgricultureController extends Controller
         $pages = [];
         $content = $pageHeading;
         $top = $tableTop;
-        foreach ($rows as $row) {
-            [$commands, $bottom] = $tableRow($row, $columnWidths, $top);
+        foreach ($rows as $index => $row) {
+            $highlight = $highlightLastRow && $index === array_key_last($rows);
+            [$commands, $bottom] = $tableRow($row, $columnWidths, $top, $highlight);
             if ($bottom < $margin + 34 && $top !== $tableTop) {
                 $pages[] = $content;
-                [$commands, $bottom] = $tableRow($row, $columnWidths, $tableTop);
+                [$commands, $bottom] = $tableRow($row, $columnWidths, $tableTop, $highlight);
                 $content = $pageHeading;
             }
             $content .= $commands;

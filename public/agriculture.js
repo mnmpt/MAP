@@ -7,6 +7,8 @@ const toast = document.querySelector('.toast');
 const offlineWorkspace = document.body.hasAttribute('data-offline-workspace');
 const localDataChannel = 'BroadcastChannel' in window ? new BroadcastChannel('map-local-data') : null;
 let busy = false;
+let queuedPage = 0;
+const queuedPageSize = 10;
 let toastTimer;
 let legacyMigration;
 
@@ -181,7 +183,10 @@ async function showState() {
     items.replaceChildren();
     if (!entries.length) items.textContent = 'No saved drafts.';
     const editing = new Map(Array.from(document.querySelectorAll('form[data-editing-draft]')).map(form => [form.dataset.editingDraft, form]));
-    for (const [key, entry] of entries) {
+    const pageCount = Math.ceil(entries.length / queuedPageSize);
+    queuedPage = Math.min(queuedPage, Math.max(0, pageCount - 1));
+    const pageStart = queuedPage * queuedPageSize;
+    for (const [key, entry] of entries.slice(pageStart, pageStart + queuedPageSize)) {
         const row = document.createElement('div');
         row.className = 'queue-item';
         const description = document.createElement('span');
@@ -211,6 +216,10 @@ async function showState() {
                     if (input.type === 'checkbox') input.checked = input.value === value;
                     else input.value = value ?? '';
                 }
+                if (editForm.dataset.draftForm === 'tilapia' && entry.fields.area_sqm != null) {
+                    editForm.elements.hectares.value = entry.fields.area_sqm;
+                    editForm.elements.hectares_unit.value = 'sqm';
+                }
                 editForm.closest('dialog').showModal();
             });
             row.append(description, edit);
@@ -233,6 +242,27 @@ async function showState() {
         if (!editForm) row.append(description);
         row.append(remove);
         items.append(row);
+    }
+    if (pageCount > 1) {
+        const pager = document.createElement('div');
+        pager.className = 'records-pagination';
+        const status = document.createElement('p');
+        status.textContent = `Page ${queuedPage + 1} of ${pageCount}`;
+        pager.append(status);
+        for (const [label, offset] of [['Previous', -1], ['Next', 1]]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'secondary';
+            button.textContent = label;
+            const targetPage = queuedPage + offset;
+            button.disabled = targetPage < 0 || targetPage >= pageCount;
+            button.addEventListener('click', () => {
+                queuedPage = targetPage;
+                showState();
+            });
+            pager.append(button);
+        }
+        items.append(pager);
     }
 }
 
@@ -592,11 +622,13 @@ if (sidebarToggle) {
     });
 }
 
+const pausedDraftForms = new WeakSet();
+
 document.querySelectorAll('[data-open]').forEach(button => {
     button.addEventListener('click', () => {
         const dialog = document.getElementById(button.dataset.open);
         const form = dialog.querySelector('[data-draft-form]');
-        if (form) {
+        if (form && !pausedDraftForms.delete(form)) {
             form.reset();
             form.elements.record_date.value = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Manila'}).format(new Date());
         }
@@ -606,11 +638,70 @@ document.querySelectorAll('[data-open]').forEach(button => {
 document.querySelectorAll('[data-close]').forEach(button => {
     button.addEventListener('click', () => button.closest('dialog').close());
 });
+document.querySelectorAll('[data-history-pages]').forEach(dialog => {
+    const controls = dialog.querySelector('[data-history-controls]');
+    if (!controls) return;
+
+    const pages = Array.from(dialog.querySelectorAll('[data-history-page]'));
+    const previous = controls.querySelector('[data-history-previous]');
+    const next = controls.querySelector('[data-history-next]');
+    const count = controls.querySelector('[data-history-count]');
+    let currentPage = 0;
+    const showPage = page => {
+        currentPage = page;
+        pages.forEach((rows, index) => { rows.hidden = index !== page; });
+        count.textContent = `Page ${page + 1} of ${pages.length}`;
+        previous.disabled = page === 0;
+        next.disabled = page === pages.length - 1;
+    };
+    previous.addEventListener('click', () => showPage(currentPage - 1));
+    next.addEventListener('click', () => showPage(currentPage + 1));
+    showPage(0);
+    controls.hidden = false;
+});
 document.querySelector('[data-retry]')?.addEventListener('click', sync);
 
 document.querySelectorAll('[data-record]').forEach(form => {
-    if (form.dataset.draftForm) {
-        form.closest('dialog').addEventListener('close', () => {
+    const dialog = form.closest('dialog');
+    if (dialog) {
+        let startedOutside = false;
+        let closingFromBackdrop = false;
+        const isBackdrop = event => {
+            const {left, right, top, bottom} = dialog.getBoundingClientRect();
+            return event.target === dialog &&
+                (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom);
+        };
+
+        dialog.addEventListener('pointerdown', event => {
+            startedOutside = event.button === 0 && isBackdrop(event);
+        });
+        dialog.addEventListener('click', async event => {
+            const dismiss = startedOutside && isBackdrop(event);
+            startedOutside = false;
+            if (!dismiss || closingFromBackdrop) return;
+
+            closingFromBackdrop = true;
+            if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                const animation = dialog.animate([
+                    {opacity: 1, transform: 'translateY(0)'},
+                    {opacity: 0, transform: 'translateY(8px)'},
+                ], {duration: 150, easing: 'ease-in', fill: 'forwards'});
+                await animation.finished.catch(() => {});
+                if (closingFromBackdrop && dialog.open) dialog.close();
+                animation.cancel();
+            } else {
+                dialog.close();
+            }
+        });
+        dialog.addEventListener('close', () => {
+            const preserve = closingFromBackdrop;
+            closingFromBackdrop = false;
+            if (!form.dataset.draftForm) return;
+            if (preserve) {
+                pausedDraftForms.add(form);
+                return;
+            }
+
             delete form.dataset.editingDraft;
             form.querySelectorAll('[data-draft-barangay]').forEach(option => option.remove());
             form.reset();
@@ -668,7 +759,7 @@ document.querySelectorAll('[data-record]').forEach(form => {
                 form.reset();
                 form.elements.submission_id.value = crypto.randomUUID();
             }
-            form.closest('dialog')?.close();
+            dialog?.close();
             if (form.dataset.deleteRecordId) {
                 document.querySelectorAll('[data-record-id]').forEach(row => {
                     if (row.dataset.recordId === form.dataset.deleteRecordId) row.remove();

@@ -29,11 +29,17 @@
                         $areas[$key] = ['yellow' => (float) ($details[$key.'_yellow'] ?? 0), 'white' => (float) ($details[$key.'_white'] ?? 0)];
                     }
                 @endphp
-                <tr data-record-id="{{ $entry->id }}">
+                <tr id="sector-record-{{ $entry->id }}" data-record-id="{{ $entry->id }}">
                     <td>{{ $details['technician'] }}</td>
                     <td>{{ $records->firstItem() + $loop->index }}</td>
                     <td>{{ $details['area'] }}</td>
-                    <th scope="row">{{ $details['name'] }}</th>
+                    <th scope="row">
+                        @if (isset($farmerProfileUrls[$entry->id]))
+                            <a href="{{ $farmerProfileUrls[$entry->id] }}">{{ $details['name'] }}</a>
+                        @else
+                            {{ $details['name'] }}
+                        @endif
+                    </th>
                     <td>{{ $details['gender'] ?? '—' }}</td>
                     <td>{{ $details['association'] ?? '—' }}</td>
                     @include('agriculture-corn-areas', ['areas' => $areas])

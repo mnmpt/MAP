@@ -11,6 +11,7 @@
                 <p>{{ match ($key) {
                     'deaths-by-cause' => 'No deaths recorded for this period.',
                     'fingerling-transport' => 'No fingerling loading counts recorded for this period.',
+                    'rice-harvest-by-season' => 'No rice harvests have a season recorded for this period.',
                     default => 'No records for this period.',
                 } }}</p>
             @else

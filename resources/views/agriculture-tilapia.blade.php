@@ -5,7 +5,7 @@
             @if ($canWrite)<th>Gender</th>@endif
             <th>Fingerlings added</th><th>Deaths</th><th>Fingerlings sold</th>
             @if ($canWrite)<th>IPs</th><th>4Ps</th><th>PWD</th><th>OSY</th><th>Elderly</th>@endif
-            <th>Area (sq. m.)</th><th>Fingerlings received</th>
+            <th>Area (ha)</th><th>Fingerlings received</th>
             @if ($canWrite)<th>Signature reference</th>@endif
             @if ($canManageRecords)<th>Action</th>@endif
         </tr></thead>
@@ -16,8 +16,15 @@
                     $transaction = $details['transaction'] ?? null;
                     $canManageEntry = $canManageRecords && (int) $entry->user_id === (int) auth()->id();
                 @endphp
-                <tr data-record-id="{{ $entry->id }}">
-                    <td>{{ $entry->record_date }}</td><td>{{ $details['area'] }}</td><th scope="row">{{ $details['name'] }}</th>
+                <tr id="sector-record-{{ $entry->id }}" data-record-id="{{ $entry->id }}">
+                    <td>{{ $entry->record_date }}</td><td>{{ $details['area'] }}</td>
+                    <th scope="row">
+                        @if (isset($farmerProfileUrls[$entry->id]))
+                            <a href="{{ $farmerProfileUrls[$entry->id] }}">{{ $details['name'] }}</a>
+                        @else
+                            {{ $details['name'] }}
+                        @endif
+                    </th>
                     @if ($canWrite)
                         <td>{{ $details['gender'] ?? '—' }}</td>
                     @endif
@@ -29,7 +36,7 @@
                             <td>{{ $details[$flag] ?? '—' }}</td>
                         @endforeach
                     @endif
-                    <td>{{ $details['hectares'] * 10000 }}</td><td>{{ number_format($details['quantity']) }}</td>
+                    <td>{{ $details['hectares'] }}</td><td>{{ number_format($details['quantity']) }}</td>
                     @if ($canWrite)
                         <td>{{ $details['signature'] ?? '—' }}</td>
                     @endif
