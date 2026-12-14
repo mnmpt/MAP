@@ -79,6 +79,7 @@ dialog{width:min(94vw,34rem);max-height:90vh;border:1px solid var(--line);border
     overscroll-behavior-y: contain;
 }
 .sidebar > * { flex-shrink: 0; }
+.sidebar[inert] { overflow: hidden; }
 .shell.sidebar-closed { grid-template-columns: minmax(0, 1fr); }
 .topbar-title { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem .9rem; min-width: 0; }
 .sidebar-toggle { padding: .35rem .65rem; font-size: .875rem; }

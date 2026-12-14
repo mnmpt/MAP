@@ -22,6 +22,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AgricultureController extends Controller
 {
+    private const RECORDS_PER_PAGE = 5;
+
     private const REGISTRATION_SECTORS = [
         'corn' => 'Corn',
         'rice' => 'Rice',
@@ -123,11 +125,11 @@ class AgricultureController extends Controller
         $archivedEmployees = User::query()->whereNotNull('resigned_at');
         $archivedEmployee = $employee === null ? null : (clone $archivedEmployees)->findOrFail($employee);
         $employees = $archivedEmployee === null
-            ? $archivedEmployees->latest('resigned_at')->orderByDesc('id')->paginate(15)
+            ? $archivedEmployees->latest('resigned_at')->orderByDesc('id')->paginate(self::RECORDS_PER_PAGE)
             : null;
         $archivedRecords = $archivedEmployee === null
             ? null
-            : $this->records()->where('user_id', $archivedEmployee->id)->orderByDesc('record_date')->orderByDesc('id')->paginate(15);
+            : $this->records()->where('user_id', $archivedEmployee->id)->orderByDesc('record_date')->orderByDesc('id')->paginate(self::RECORDS_PER_PAGE);
 
         return view('agriculture', compact('visible', 'employees', 'archivedEmployee', 'archivedRecords'));
     }
@@ -176,7 +178,7 @@ class AgricultureController extends Controller
         $summary = $this->overviewSummary($visible, $year, $quarter);
         $previous = $this->previousRice($visible, $year, $quarter);
         $recent = $this->records()->whereIn('sector', array_keys($visible))
-            ->latest()->orderByDesc('id')->paginate(6)->withQueryString();
+            ->latest()->orderByDesc('id')->paginate(self::RECORDS_PER_PAGE)->withQueryString();
 
         return view('agriculture', compact('visible', 'summary', 'recent', 'year', 'quarter', 'previous'));
     }
@@ -332,7 +334,7 @@ class AgricultureController extends Controller
         } else {
             $summary = [$sector => ['Records' => (clone $query)->count()]];
         }
-        $records = $query->orderByDesc('record_date')->orderByDesc('id')->paginate(15)->withQueryString();
+        $records = $query->orderByDesc('record_date')->orderByDesc('id')->paginate(self::RECORDS_PER_PAGE)->withQueryString();
         $farmerProfileUrls = $sector !== 'farmers' && isset($visible['farmers'])
             ? $this->farmerProfileUrls($sector, $records->items()) : [];
         $canCreate = $this->canCreateRecord($request->user(), $sector)
@@ -483,7 +485,7 @@ class AgricultureController extends Controller
 
         ksort($directory, SORT_NATURAL);
         $page = LengthAwarePaginator::resolveCurrentPage();
-        $entries = array_slice($directory, ($page - 1) * 15, 15, true);
+        $entries = array_slice($directory, ($page - 1) * self::RECORDS_PER_PAGE, self::RECORDS_PER_PAGE, true);
         $restrictedSectors = array_diff_key(config('agriculture'), $visible);
         if ($entries !== [] && $restrictedSectors !== []) {
             $pending = DB::table('sector_requests')->where('user_id', $request->user()->id)
@@ -507,7 +509,7 @@ class AgricultureController extends Controller
         }
         unset($farmer);
 
-        $farmerList = new LengthAwarePaginator(array_values($entries), count($directory), 15, $page, ['path' => $request->url()]);
+        $farmerList = new LengthAwarePaginator(array_values($entries), count($directory), self::RECORDS_PER_PAGE, $page, ['path' => $request->url()]);
         $farmerList->withQueryString();
 
         return response()->view('agriculture', compact('visible', 'farmerList', 'search'))
@@ -585,7 +587,7 @@ class AgricultureController extends Controller
             ->select('sector_requests.*', 'users.name', 'users.email', 'users.sector as assigned_sector')
             ->whereNull('users.resigned_at')
             ->when(! $head, fn (Builder $query) => $query->where('user_id', $request->user()->id))
-            ->latest('sector_requests.updated_at')->paginate(15);
+            ->latest('sector_requests.updated_at')->orderByDesc('sector_requests.id')->paginate(self::RECORDS_PER_PAGE);
 
         return view('agriculture', compact('visible', 'requests', 'head'));
     }

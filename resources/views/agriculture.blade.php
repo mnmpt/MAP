@@ -242,7 +242,10 @@
             @endif
 
             @if (isset($sector))
-                <section class="panel data" @if ($sector === 'corn') id="monthly-planting-accomplishment" aria-labelledby="monthly-planting-title" @endif>
+                @php
+                    $recordsAnchor = $sector === 'corn' ? 'monthly-planting-accomplishment' : 'sector-records';
+                @endphp
+                <section class="panel data" id="{{ $recordsAnchor }}" @if ($sector === 'corn') aria-labelledby="monthly-planting-title" @endif>
                     <div class="section-head">
                     @if ($sector === 'corn')
                         <div><h2 id="monthly-planting-title">Monthly Planting Accomplishment</h2><p>Sulop, Davao del Sur · {{ $plantingMonth->format('F Y') }} · Area planted in hectares</p></div>
@@ -487,7 +490,7 @@
                         @endif
                     </table></div>
                     @endif
-                    @include('agriculture-pagination', ['paginator' => $records])
+                    @include('agriculture-pagination', ['paginator' => $records->fragment($recordsAnchor)])
                 </section>
                 @if ($canCreate)
                     <dialog id="new-record">
@@ -543,7 +546,7 @@
                         </form>
                     </section>
                 @endif
-                <section class="panel data"><div class="section-head"><h2>{{ $head ? 'Sector access requests' : 'My requests' }}</h2></div>
+                <section class="panel data" id="access-requests"><div class="section-head"><h2>{{ $head ? 'Sector access requests' : 'My requests' }}</h2></div>
                     <div class="table-wrap" tabindex="0" role="region" aria-label="Access requests"><table><thead><tr><th>Employee</th><th>Sector</th><th>Reason</th><th>Status</th>@if ($head)<th>Action</th>@endif</tr></thead><tbody>
                         @forelse ($requests as $item)
                             <tr><td>{{ $item->name }}@if ($head)<br><small>{{ $item->email }}</small>@endif</td><td>{{ $modules[$item->sector][0] }}</td><td>{{ $item->reason }}</td><td><span class="badge {{ $item->status }}">{{ ucfirst($item->status) }}</span></td>
@@ -558,7 +561,7 @@
                             </td>@endif</tr>
                         @empty <tr><td colspan="5" class="empty">No access requests yet.</td></tr>@endforelse
                     </tbody></table></div>
-                    @include('agriculture-pagination', ['paginator' => $requests])
+                    @include('agriculture-pagination', ['paginator' => $requests->fragment('access-requests')])
                 </section>
             @endif
         </div>
