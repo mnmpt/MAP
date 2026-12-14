@@ -1,4 +1,4 @@
-<section class="panel">
+<section class="panel" id="employee-archive">
     @if ($archivedEmployee)
         <a href="{{ route('archive') }}">Back to employee archive</a>
         <h2>{{ $archivedEmployee->name }}</h2>
@@ -25,7 +25,7 @@
                 </tbody>
             </table>
         </div>
-        @include('agriculture-pagination', ['paginator' => $archivedRecords])
+        @include('agriculture-pagination', ['paginator' => $archivedRecords->fragment('employee-archive')])
     @else
         <div class="table-wrap" tabindex="0" role="region" aria-label="Resigned employees">
             <table>
@@ -43,6 +43,6 @@
                 </tbody>
             </table>
         </div>
-        @include('agriculture-pagination', ['paginator' => $employees])
+        @include('agriculture-pagination', ['paginator' => $employees->fragment('employee-archive')])
     @endif
 </section>

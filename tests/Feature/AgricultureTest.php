@@ -186,9 +186,9 @@ class AgricultureTest extends TestCase
             ])->assertOk();
         }
         $this->get('/?year=2026')->assertOk()->assertViewHas('summary.farmers', ['Total farmers (all time)' => 1])
-            ->assertSee('Showing 1–6 of 7')->assertSee('year=2026&amp;page=2#recent-activity', false);
+            ->assertSee('Showing 1–5 of 7')->assertSee('year=2026&amp;page=2#recent-activity', false);
         $this->get('/?year=2026&page=2')->assertOk()
-            ->assertSee('Showing 7–7 of 7')->assertSee('Example Farmer');
+            ->assertSee('Showing 6–7 of 7')->assertSee('Example Farmer');
         $this->get('/offline')->assertOk()
             ->assertViewHas('summary.farmers', ['Total farmers (all time)' => 1])
             ->assertDontSee('Example Farmer', false);
@@ -563,6 +563,7 @@ class AgricultureTest extends TestCase
         $this->get('/farmers/directory?q=mila')->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertSee('Farmer Service History')->assertSee('Mila Santos')->assertSee('8 entries')
+            ->assertSee('data-history-controls', false)
             ->assertSee('>Farmer</span>', false)
             ->assertSee('href="'.e($profileUrl).'#sector-record-'.$profileId.'">Mila Santos</a>', false)
             ->assertDontSee('Recorded barangays')->assertSee('South')
@@ -646,6 +647,38 @@ class AgricultureTest extends TestCase
             ->assertDontSee('November Farmer')->assertSee('1.75');
         $this->getJson('/sector/corn?month=2026-12&format=xlsx')
             ->assertUnprocessable()->assertJsonValidationErrors('format');
+    }
+
+    public function test_sector_records_show_five_filtered_rows_per_page_and_keep_full_report_totals(): void
+    {
+        $this->actingAs(User::factory()->create(['sector' => 'corn']));
+        foreach (range(1, 6) as $day) {
+            $this->postJson('/sector/corn', [
+                'submission_id' => Str::uuid()->toString(),
+                'record_date' => sprintf('2026-11-%02d', $day),
+                'name' => 'Planting Farmer '.$day,
+                'area' => 'North',
+                'technician' => 'Test Technician',
+                'gmo_yellow' => 1,
+            ])->assertOk();
+        }
+
+        $path = '/sector/corn?month=2026-11&q=Planting';
+        $this->get($path)->assertOk()
+            ->assertSee('Showing 1–5 of 6')
+            ->assertSee('month=2026-11&amp;q=Planting&amp;page=2#monthly-planting-accomplishment', false)
+            ->assertSee('Planting Farmer 6')->assertDontSee('Planting Farmer 1')
+            ->assertSee('6.0000')
+            ->assertViewHas('summary.corn.Records', 6);
+
+        $this->actingAs(User::factory()->create(['sector' => 'head']))->get($path.'&page=2')->assertOk()
+            ->assertSee('Showing 6–6 of 6')
+            ->assertSee('Planting Farmer 1')->assertDontSee('Planting Farmer 6')
+            ->assertSee('6.0000');
+
+        $this->get($path.'&format=pdf')->assertOk()
+            ->assertDownload('corn-monthly-planting-accomplishment-2026-11.pdf')
+            ->assertSee('Planting Farmer 1')->assertSee('Planting Farmer 6');
     }
 
     public function test_access_is_read_only_after_head_approval_and_can_be_revoked(): void

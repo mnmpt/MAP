@@ -1,4 +1,4 @@
-<section class="panel data">
+<section class="panel data" id="farmer-service-history">
     <div class="section-head">
         <h2>Farmer Service History</h2>
         <a class="button secondary" href="https://finder-rsbsa.da.gov.ph/" target="_blank" rel="noopener noreferrer" aria-label="RSBSA Finder (opens in a new tab)">RSBSA Finder</a>
@@ -25,10 +25,11 @@
             </tbody>
         </table>
     </div>
-    @include('agriculture-pagination', ['paginator' => $farmerList])
+    @include('agriculture-pagination', ['paginator' => $farmerList->fragment('farmer-service-history')])
 </section>
 
 @foreach ($farmerList as $farmer)
+    @php($historyPages = $farmer['history']->chunk($farmerList->perPage()))
     <dialog id="farmer-{{ $loop->index }}" aria-labelledby="farmer-title-{{ $loop->index }}" data-history-pages>
         <h2 id="farmer-title-{{ $loop->index }}">
             @if ($farmer['profileUrl'] !== null)
@@ -42,7 +43,7 @@
         <div class="table-wrap" tabindex="0" role="region" aria-label="Farmer service history">
             <table>
                 <thead><tr><th scope="col">Date</th><th scope="col">Sector</th><th scope="col">Barangay</th><th scope="col">Service</th></tr></thead>
-                @foreach ($farmer['history']->chunk(10) as $services)
+                @foreach ($historyPages as $services)
                     <tbody data-history-page>
                     @foreach ($services as $service)
                         <tr>
@@ -55,7 +56,7 @@
                 @endforeach
             </table>
         </div>
-        @if ($farmer['history']->count() > 10)
+        @if ($historyPages->count() > 1)
             <div class="records-pagination" data-history-controls hidden>
                 <p data-history-count aria-live="polite"></p>
                 <div class="pagination">

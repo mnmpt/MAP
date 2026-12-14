@@ -8,7 +8,7 @@ const offlineWorkspace = document.body.hasAttribute('data-offline-workspace');
 const localDataChannel = 'BroadcastChannel' in window ? new BroadcastChannel('map-local-data') : null;
 let busy = false;
 let queuedPage = 0;
-const queuedPageSize = 10;
+const queuedPageSize = 5;
 let toastTimer;
 let legacyMigration;
 
@@ -542,9 +542,13 @@ async function sync() {
 const sidebarToggle = document.querySelector('.sidebar-toggle');
 if (sidebarToggle) {
     const sidebar = document.getElementById(sidebarToggle.getAttribute('aria-controls'));
+    const shell = sidebar.closest('.shell');
     const navigation = sidebar.querySelector('nav');
+    const compactLayout = window.matchMedia('(max-width: 900px)');
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const sidebarStateKey = `map-sidebar:${document.body.dataset.user}`;
     let savedSidebar;
+    let closingAnimations = null;
     try {
         savedSidebar = JSON.parse(sessionStorage.getItem(sidebarStateKey));
     } catch {
@@ -552,10 +556,13 @@ if (sidebarToggle) {
     }
     const setSidebarOpen = open => {
         sidebar.hidden = !open;
-        sidebar.closest('.shell').classList.toggle('sidebar-closed', !open);
+        sidebar.inert = false;
+        shell.classList.toggle('sidebar-closed', !open);
         sidebarToggle.setAttribute('aria-expanded', String(open));
+        closingAnimations?.forEach(animation => animation.cancel());
+        closingAnimations = null;
     };
-    setSidebarOpen(savedSidebar?.open ?? !window.matchMedia('(max-width: 900px)').matches);
+    setSidebarOpen(!compactLayout.matches && (savedSidebar?.open ?? true));
     sidebarToggle.hidden = false;
     const restoreSidebar = () => {
         if (sidebar.hidden) return;
@@ -583,9 +590,10 @@ if (sidebarToggle) {
     restoreSidebar();
     window.addEventListener('pageshow', restoreSidebar);
     const saveSidebar = link => {
+        const open = sidebarToggle.getAttribute('aria-expanded') === 'true';
         savedSidebar = {
-            open: !sidebar.hidden,
-            scrollTop: sidebar.hidden ? (savedSidebar?.scrollTop ?? 0) : sidebar.scrollTop,
+            open,
+            scrollTop: open ? sidebar.scrollTop : (savedSidebar?.scrollTop ?? 0),
             href: link?.href,
             linkOffset: link ? link.getBoundingClientRect().top - sidebar.getBoundingClientRect().top : undefined,
         };
@@ -595,28 +603,83 @@ if (sidebarToggle) {
             // Navigation still works when browser storage is unavailable.
         }
     };
+    let openedWithToggle = false;
+    const closeSidebar = (animate = false) => {
+        if (sidebar.hidden || closingAnimations) return;
+
+        const focusWasInSidebar = sidebar.contains(document.activeElement);
+        saveSidebar();
+        if (focusWasInSidebar) sidebarToggle.focus({preventScroll: true});
+
+        if (animate && !reducedMotion.matches && typeof sidebar.animate === 'function') {
+            const {width, height} = sidebar.getBoundingClientRect();
+            const timing = {duration: 380, easing: 'ease-in-out', fill: 'forwards'};
+            const compact = compactLayout.matches;
+            const keyframes = compact ? [
+                {height: `${height}px`, opacity: 1},
+                {height: '0px', paddingBlock: '0px', borderBottomWidth: '0px', opacity: 0, transform: 'translateY(-8px)'},
+            ] : [
+                {width: `${width}px`, opacity: 1},
+                {width: `${width}px`, opacity: 0, transform: 'translateX(-100%)'},
+            ];
+            const animations = [sidebar.animate(keyframes, timing)];
+            if (!compact) {
+                animations.push(shell.animate([
+                    {gridTemplateColumns: `${width}px minmax(0, 1fr)`},
+                    {gridTemplateColumns: '0px minmax(0, 1fr)'},
+                ], timing));
+            }
+
+            closingAnimations = animations;
+            sidebar.inert = true;
+            sidebarToggle.setAttribute('aria-expanded', 'false');
+            Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+                if (closingAnimations === animations) setSidebarOpen(false);
+            });
+        } else {
+            setSidebarOpen(false);
+        }
+        saveSidebar();
+    };
+    const dismissOutside = event => {
+        if (sidebar.hidden || !(compactLayout.matches || openedWithToggle)) return;
+        if (!sidebar.contains(event.target) && !sidebarToggle.contains(event.target)) closeSidebar(true);
+    };
+    document.addEventListener('click', dismissOutside);
+    document.addEventListener('touchmove', dismissOutside, {passive: true});
+    document.addEventListener('wheel', dismissOutside, {passive: true});
+    sidebar.addEventListener('pointerleave', event => {
+        if (event.pointerType === 'mouse' && !sidebar.hidden && (compactLayout.matches || openedWithToggle)
+            && !sidebarToggle.contains(event.relatedTarget)) {
+            closeSidebar(true);
+        }
+    });
     let followingSidebarLink = false;
     navigation.addEventListener('click', event => {
         const link = event.target.closest('a');
         if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         followingSidebarLink = link.hash === '' || link.pathname !== location.pathname || link.search !== location.search;
-        saveSidebar(link);
+        if (compactLayout.matches) closeSidebar();
+        else saveSidebar(link);
     });
     window.addEventListener('pagehide', () => {
+        if (closingAnimations) setSidebarOpen(false);
         if (!followingSidebarLink) saveSidebar();
         followingSidebarLink = false;
     });
     sidebarToggle.addEventListener('click', () => {
-        if (!sidebar.hidden) saveSidebar();
-        setSidebarOpen(sidebar.hidden);
-        if (!sidebar.hidden) restoreSidebar();
+        if (!sidebar.hidden && !closingAnimations) {
+            closeSidebar();
+            return;
+        }
+        openedWithToggle = true;
+        setSidebarOpen(true);
+        restoreSidebar();
         saveSidebar();
     });
     sidebar.addEventListener('keydown', event => {
         if (event.key === 'Escape') {
-            saveSidebar();
-            setSidebarOpen(false);
-            saveSidebar();
+            closeSidebar();
             sidebarToggle.focus();
         }
     });
