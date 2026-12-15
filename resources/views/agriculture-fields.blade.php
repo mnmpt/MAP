@@ -37,9 +37,6 @@
         $label = $isLandArea ? str_replace(' (ha)', '', $label) : $label;
     @endphp
     @continue($sector === 'fertilizer' && in_array($key, ['bags_remaining', 'collected_at'], true))
-    @if ($sector === 'high-value-crops' && $key === 'expenses')
-        <label>Gross income (PHP) <output class="crop-income" data-crop-gross>—</output></label>
-    @endif
     @if ($sector === 'high-value-crops' && $key === 'crop' && $selectedCrop !== null)
         <input type="hidden" name="crop" value="{{ $selectedCrop }}">
         @continue
@@ -70,13 +67,28 @@
             'required' => str_starts_with($rule, 'required'),
             'placeholder' => 'Select a barangay',
         ])
-    @elseif (in_array($key, ['government', 'sex', 'animal_sex'], true))
+    @elseif (in_array($key, ['government', 'gender', 'sex', 'animal_sex'], true))
         <select name="{{ $key }}" @if ($key === 'government') required @endif>
-            <option value="">{{ $key === 'government' ? 'Select Yes or No' : 'Unspecified' }}</option>
-            @foreach ($key === 'government' ? ['Yes' => 'Yes', 'No' => 'No'] : ['M' => 'Male', 'F' => 'Female'] as $option => $optionLabel)
+            <option value="">{{ $key === 'government' ? 'Select Yes or No' : ($key === 'gender' ? 'Select gender' : 'Unspecified') }}</option>
+            @foreach ($key === 'government' ? ['Yes' => 'Yes', 'No' => 'No'] : ($key === 'gender' ? ['Male' => 'Male', 'Female' => 'Female'] : ['M' => 'Male', 'F' => 'Female']) as $option => $optionLabel)
                 <option value="{{ $option }}" @selected(($details[$key] ?? '') === $option)>{{ $optionLabel }}</option>
             @endforeach
         </select>
+    @elseif ($key === 'contact')
+        @php
+            $contactValue = preg_replace('/\\D+/', '', $details['contact'] ?? '') ?? '';
+            if (strlen($contactValue) === 12 && str_starts_with($contactValue, '63')) {
+                $contactValue = substr($contactValue, 2);
+            } elseif (strlen($contactValue) === 11 && str_starts_with($contactValue, '0')) {
+                $contactValue = substr($contactValue, 1);
+            }
+        @endphp
+        <div class="phone-field">
+            <span aria-hidden="true">+63</span>
+            <input name="contact" type="tel" inputmode="numeric" autocomplete="tel-national"
+                value="{{ $contactValue }}" pattern="[0-9]{10}" minlength="10" maxlength="10"
+                title="Enter exactly 10 digits after +63" required>
+        </div>
     @elseif ($key === 'status')
         @if ($sector === 'fertilizer')
             <input value="{{ $details['status'] ?? 'Pending' }}" readonly aria-label="Collection status (calculated on save)">
@@ -86,12 +98,8 @@
             @endforeach</select>
         @endif
     @elseif ($sector === 'high-value-crops' && $key === 'frequency')
-        @php($frequencyOptionsId = 'harvest-frequency-'.($entry->id ?? 'new-'.($crop ?? 'all')))
-        <input name="frequency" value="{{ $details['frequency'] ?? '' }}" list="{{ $frequencyOptionsId }}"
-            pattern="Monthly|[0-9]+" title="Enter a whole number or select Monthly" placeholder="Whole number or Monthly" required>
-        <datalist id="{{ $frequencyOptionsId }}">
-            <option value="Monthly"></option>
-        </datalist>
+        <input name="frequency" value="{{ $details['frequency'] ?? '' }}"
+            pattern="Monthly|[0-9]+" title="Enter a whole number or Monthly" required>
     @elseif ($key === 'season')
         <select name="season">
             <option value="">Unspecified</option>
@@ -132,8 +140,5 @@
     @if ($isLandArea)
         @include('agriculture-area-unit', ['field' => $key, 'label' => $label])
         </div>
-    @endif
-    @if ($sector === 'high-value-crops' && $key === 'expenses')
-        <label>Net income (PHP) <output class="crop-income" data-crop-net>—</output></label>
     @endif
 @endforeach

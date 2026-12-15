@@ -158,6 +158,67 @@ function notify(message) {
     toastTimer = setTimeout(() => { toast.hidden = true; }, 6500);
 }
 
+function clearFormErrors(form) {
+    form.querySelectorAll('[data-field-error]').forEach(message => {
+        const field = form.elements.namedItem(message.dataset.fieldName);
+        const controls = field instanceof RadioNodeList ? Array.from(field) : [field];
+        controls.forEach(control => {
+            if (!control) return;
+            control.classList.remove('field-invalid');
+            control.removeAttribute('aria-invalid');
+            const describedBy = (control.getAttribute('aria-describedby') || '').split(/\s+/)
+                .filter(id => id && id !== message.id);
+            if (describedBy.length) control.setAttribute('aria-describedby', describedBy.join(' '));
+            else control.removeAttribute('aria-describedby');
+        });
+        message.remove();
+    });
+    form.querySelector('[data-form-error]')?.remove();
+}
+
+function showFormError(form, errors, fallback) {
+    clearFormErrors(form);
+    let message = form.querySelector('[data-form-error]');
+    if (!message) {
+        message = document.createElement('div');
+        message.className = 'notice error';
+        message.dataset.formError = '';
+        message.setAttribute('role', 'alert');
+        form.prepend(message);
+    }
+    const messages = Object.values(errors || {}).flat(Infinity).filter(value => typeof value === 'string');
+    message.textContent = messages.length ? messages.join(' ') : fallback;
+
+    let firstInvalidField = null;
+    Object.entries(errors || {}).forEach(([fieldName, fieldErrors]) => {
+        const field = form.elements.namedItem(fieldName);
+        const control = field instanceof RadioNodeList ? field.item(0) : field;
+        const fieldMessage = Object.values({messages: fieldErrors}).flat(Infinity)
+            .filter(value => typeof value === 'string').join(' ');
+        if (!control || control.type === 'hidden' || !fieldMessage) return;
+
+        const fieldNotice = document.createElement('small');
+        fieldNotice.className = 'field-error-message';
+        fieldNotice.dataset.fieldError = '';
+        fieldNotice.dataset.fieldName = fieldName;
+        fieldNotice.id = `field-error-${crypto.randomUUID()}`;
+        fieldNotice.textContent = fieldMessage;
+        control.classList.add('field-invalid');
+        control.setAttribute('aria-invalid', 'true');
+        const describedBy = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+        control.setAttribute('aria-describedby', [...describedBy, fieldNotice.id].join(' '));
+        control.insertAdjacentElement('afterend', fieldNotice);
+        firstInvalidField ??= control;
+    });
+
+    if (firstInvalidField) {
+        firstInvalidField.focus({preventScroll: true});
+        firstInvalidField.scrollIntoView({block: 'center', behavior: 'smooth'});
+    } else {
+        message.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+    }
+}
+
 async function showState() {
     if (!syncLabel || !items) return;
 
@@ -490,7 +551,11 @@ async function send(entry, token) {
     });
     if (response.ok && !response.redirected) return {};
     const payload = await response.json().catch(() => null);
-    return {status: response.status, error: payload?.message || 'Sign in again before syncing.'};
+    return {
+        status: response.status,
+        error: payload?.message || 'Sign in again before syncing.',
+        errors: payload?.errors || {},
+    };
 }
 
 async function sync() {
@@ -771,25 +836,12 @@ document.querySelectorAll('[data-record]').forEach(form => {
             showState();
         });
     }
-    const grossOutput = form.querySelector('[data-crop-gross]');
-    if (grossOutput) {
-        const netOutput = form.querySelector('[data-crop-net]');
-        const format = new Intl.NumberFormat('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        const updateIncome = () => {
-            const {quantity, price, expenses} = form.elements;
-            const gross = quantity.valueAsNumber * price.valueAsNumber;
-            const roundedGross = Math.round((gross + Number.EPSILON) * 100) / 100;
-            grossOutput.value = Number.isFinite(gross) ? format.format(roundedGross) : '—';
-            netOutput.value = Number.isFinite(roundedGross - expenses.valueAsNumber)
-                ? format.format(roundedGross - expenses.valueAsNumber) : '—';
-        };
-        form.addEventListener('input', updateIncome);
-        form.addEventListener('reset', () => queueMicrotask(updateIncome));
-        updateIncome();
-    }
+    form.addEventListener('input', () => clearFormErrors(form));
+    form.addEventListener('change', () => clearFormErrors(form));
     form.addEventListener('submit', async event => {
         if (event.defaultPrevented) return;
         event.preventDefault();
+        clearFormErrors(form);
         const button = form.querySelector('button[type=submit], button:not([type])');
         const fields = Object.fromEntries(new FormData(form));
         const token = fields._token;
@@ -812,7 +864,7 @@ document.querySelectorAll('[data-record]').forEach(form => {
                         return;
                     }
                     if (result.status < 500) {
-                        notify(result.error);
+                        showFormError(form, result.errors, result.error);
                         return;
                     }
                 }
