@@ -9,6 +9,7 @@
     $registeredFarmers = ($sector ?? null) === 'farmers';
     $useSectorBanner = isset($sector) && !$registeredFarmers;
     $tilapiaRegister = $tilapiaRegister ?? false;
+    $showTilapiaSection = $showTilapiaSection ?? false;
     $livestockRegister = $livestockRegister ?? null;
     $livestockRegisters = $modules['livestock'][4];
     $crop = $crop ?? null;
@@ -72,10 +73,10 @@
                 <a @class([
                     'subnav' => $key === 'vaccine',
                     'subnav-nested' => $key === 'vaccine',
-                    'active' => ($sector ?? null) === $key && $key !== 'corn' && !$tilapiaRegister && $livestockRegister === null && $crop === null && !$monthlyAccomplished,
+                    'active' => ($sector ?? null) === $key && ! in_array($key, ['corn', 'fisheries'], true) && !$tilapiaRegister && $livestockRegister === null && $crop === null && !$monthlyAccomplished,
                 ]) href="{{ route('sector', $key) }}"><span aria-hidden="true">{{ $icon }}</span>{{ $key === 'vaccine' ? 'Pet Vaccination' : $label }}</a>
                 @if ($key === 'fisheries')
-                    <a @class(['subnav', 'active' => $tilapiaRegister]) href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia']) }}">Tilapia Dispersal</a>
+                    <a @class(['subnav', 'active' => ($sector ?? null) === 'fisheries']) href="{{ route('sector', 'fisheries') }}#tilapia-dispersal">Tilapia Dispersal</a>
                 @elseif ($key === 'corn')
                     <a @class(['subnav', 'active' => ($sector ?? null) === 'corn']) href="{{ route('sector', $key) }}#monthly-planting-accomplishment">Monthly Planting Accomplishment</a>
                 @elseif ($key === 'livestock')
@@ -265,7 +266,7 @@
 
             @if (isset($sector) && !$cropOverview)
                 @php
-                    $recordsAnchor = $sector === 'corn' ? 'monthly-planting-accomplishment' : 'sector-records';
+                    $recordsAnchor = $sector === 'corn' ? 'monthly-planting-accomplishment' : ($showTilapiaSection ? 'tilapia-dispersal' : 'sector-records');
                 @endphp
                 <section class="panel data" id="{{ $recordsAnchor }}" @if ($sector === 'corn') aria-labelledby="monthly-planting-title" @endif>
                     <div class="section-head">
@@ -285,6 +286,8 @@
                     @if ($sector === 'corn')
                         <a class="button secondary" href="{{ route('sector', ['sector' => 'corn', 'month' => $plantingMonth->format('Y-m'), 'q' => $search, 'format' => 'pdf']) }}">Download PDF</a>
                     @elseif ($tilapiaRegister)
+                        <a class="button secondary" href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia', 'month' => $plantingMonth?->format('Y-m'), 'q' => $search, 'format' => 'pdf'] + $period) }}">Download PDF</a>
+                    @elseif ($showTilapiaSection)
                         <a class="button secondary" href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia', 'month' => $plantingMonth?->format('Y-m'), 'q' => $search, 'format' => 'pdf'] + $period) }}">Download PDF</a>
                     @elseif ($livestockRegister !== null)
                         <a class="button secondary" href="{{ route('sector', ['sector' => 'livestock', 'register' => $livestockRegister, 'month' => $plantingMonth?->format('Y-m'), 'q' => $search, 'format' => 'pdf'] + $period + request()->only('record_id')) }}">Download PDF</a>
@@ -388,6 +391,9 @@
                             ];
                         }
                     @endphp
+                    @if ($showTilapiaSection)
+                        @include('agriculture-fisheries', ['records' => $records, 'farmerProfileUrls' => $farmerProfileUrls])
+                    @else
                     <div class="table-wrap" tabindex="0" role="region" aria-label="{{ $title }} records"><table>
                         <thead>
                         @if ($vaccinationColumns !== [])
@@ -473,7 +479,7 @@
                                     $values['age'] = (int) \Illuminate\Support\Carbon::parse($values['birth_date'], 'Asia/Manila')
                                         ->diffInYears(now('Asia/Manila')->startOfDay());
                                 }
-                                $canManageEntry = $canManageRecords && (int) $entry->user_id === (int) auth()->id();
+                                $canManageEntry = $canManageRecords && (($isHead && $registeredFarmers) || (int) $entry->user_id === (int) auth()->id());
                             @endphp
                             <tr id="sector-record-{{ $entry->id }}" data-record-id="{{ $entry->id }}">@if ($showRecordDate)<td>{{ $poultryTotals !== null ? $records->firstItem() + $loop->index : $entry->record_date }}</td>@endif
                             @foreach ($recordColumns as $key => [$label])
@@ -515,6 +521,7 @@
                         @endif
                     </table></div>
                     @endif
+                    @endif
                     @include('agriculture-pagination', ['paginator' => $records->fragment($recordsAnchor)])
                 </section>
                 @if ($canCreate)
@@ -522,18 +529,19 @@
                         <h2>{{ match (true) {
                             $registeredFarmers => 'New farmer profile',
                             $crop !== null && !$monthlyAccomplished => 'New '.$cropLabels[$crop].' production record',
+                            $showTilapiaSection => 'New Tilapia dispersal record',
                             default => 'New '.strtolower($modules[$sector][0]).' record',
                         } }}</h2>
                         <form method="post" action="{{ route('records.store', $sector) }}" data-record class="stack">
                             @csrf <input type="hidden" name="submission_id" value="{{ Illuminate\Support\Str::uuid() }}">
-                            @include($tilapiaRegister ? 'agriculture-tilapia-fields' : 'agriculture-fields', ['entry' => null])
+                            @include(($tilapiaRegister || $showTilapiaSection) ? 'agriculture-tilapia-fields' : 'agriculture-fields', ['entry' => null])
                             <div class="dialog-actions"><button type="button" class="secondary" data-close>Cancel</button><button>Save record</button></div>
                         </form>
                     </dialog>
                 @endif
                 @if ($canManageRecords)
                     @foreach ($records as $entry)
-                        @continue((int) $entry->user_id !== (int) auth()->id())
+                        @continue(!($isHead && $registeredFarmers) && (int) $entry->user_id !== (int) auth()->id())
                         <dialog id="record-{{ $entry->id }}">
                             <h2>{{ $crop !== null && !$monthlyAccomplished ? 'Edit '.$cropLabels[$crop].' production record' : 'Edit record' }}</h2>
                             <form method="post" action="{{ route('records.update', [$sector, $entry->id]) }}" data-record class="stack">

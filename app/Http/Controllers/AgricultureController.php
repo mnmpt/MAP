@@ -230,6 +230,7 @@ class AgricultureController extends Controller
             }
         }
         $tilapiaRegister = $sector === 'fisheries' && $request->query('register') === 'tilapia';
+        $showTilapiaSection = $sector === 'fisheries' && ! $tilapiaRegister;
         if ($tilapiaRegister) {
             $query->whereLike('details->species', 'Tilapia');
         }
@@ -355,9 +356,9 @@ class AgricultureController extends Controller
         $canCreate = $this->canCreateRecord($request->user(), $sector)
             && ($request->user()->sector !== 'head' || $sector === 'farmers')
             && ! $cropOverview;
-        $canManageRecords = $canCreate && $request->user()->sector !== 'head';
+        $canManageRecords = $canCreate && ($request->user()->sector !== 'head' || $sector === 'farmers');
 
-        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'farmerProfileUrls', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals', 'vaccinationColumns', 'cropOverview', 'cropSummaries'));
+        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'farmerProfileUrls', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'showTilapiaSection', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals', 'vaccinationColumns', 'cropOverview', 'cropSummaries'));
     }
 
     public function store(Request $request, string $sector): JsonResponse|RedirectResponse
@@ -373,8 +374,10 @@ class AgricultureController extends Controller
     public function update(Request $request, string $sector, int $record): JsonResponse|RedirectResponse
     {
         $this->authorizeWrite($request, $sector);
-        $query = $this->records()->where('sector', $sector)->where('id', $record)
-            ->where('user_id', $request->user()->id);
+        $query = $this->records()->where('sector', $sector)->where('id', $record);
+        if ($request->user()->sector !== 'head' || $sector !== 'farmers') {
+            $query->where('user_id', $request->user()->id);
+        }
         $current = $query->first();
         abort_if($current === null, 404);
         $data = $this->validateRecord($request->all(), $sector);
@@ -408,8 +411,11 @@ class AgricultureController extends Controller
     public function destroy(Request $request, string $sector, int $record): JsonResponse|RedirectResponse
     {
         $this->authorizeWrite($request, $sector);
-        $deleted = $this->records()->where('sector', $sector)->where('id', $record)
-            ->where('user_id', $request->user()->id)->delete();
+        $query = $this->records()->where('sector', $sector)->where('id', $record);
+        if ($request->user()->sector !== 'head' || $sector !== 'farmers') {
+            $query->where('user_id', $request->user()->id);
+        }
+        $deleted = $query->delete();
         abort_unless($deleted === 1, 404);
 
         return $request->expectsJson() ? response()->json(['message' => 'Record removed.']) : back()->with('notice', 'Record removed.');
