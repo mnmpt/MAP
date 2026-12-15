@@ -150,7 +150,7 @@ return [
         'name' => ['Full name', 'required|string|max:160'],
         'gender' => ['Gender', 'nullable|string|max:60'],
         'birth_date' => ['Date of Birth', 'nullable|date_format:Y-m-d|before_or_equal:today'],
-        'barangay' => ['Barangay (for matching service records)', 'nullable|string|max:100'],
+        'barangay' => ['Barangay', 'nullable|string|max:100'],
         'municipality' => ['Municipality', 'nullable|string|max:100'],
         'province' => ['Province', 'nullable|string|max:100'],
         'contact' => ['Contact number', 'required|digits:10'],
