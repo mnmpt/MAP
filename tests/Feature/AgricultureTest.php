@@ -380,7 +380,7 @@ class AgricultureTest extends TestCase
             ->assertDontSee('09123456789')->assertDontSee('Contact no.')->assertDontSee('Signature');
     }
 
-    public function test_high_value_crop_reports_filter_by_crop_month_and_barangay_and_calculate_income(): void
+    public function test_high_value_crop_reports_filter_by_crop_month_and_barangay_without_income_fields(): void
     {
         $staff = User::factory()->create(['sector' => 'high-value-crops']);
         $other = User::factory()->create(['sector' => 'corn']);
@@ -390,7 +390,7 @@ class AgricultureTest extends TestCase
 
         $base = [
             'record_date' => '2026-11-26', 'area' => 'North', 'hectares' => 1,
-            'frequency' => 2, 'quantity' => 100, 'price' => 10.50, 'expenses' => 200, 'remarks' => 'Harvest verified',
+            'frequency' => 2, 'quantity' => 100, 'remarks' => 'Harvest verified',
         ];
         foreach (['banana' => 'Saba', 'cacao' => 'Criollo', 'vegetable' => 'Okra'] as $crop => $commodity) {
             $this->postJson($path, array_replace($base, [
@@ -407,7 +407,9 @@ class AgricultureTest extends TestCase
             ->assertSee('Farmer Saba')->assertDontSee('Farmer Criollo')->assertDontSee('Farmer Okra')
             ->assertSee('<td>Monthly</td>', false)
             ->assertSee('Expansion (ha)')->assertDontSee('<td>1,050.00</td>', false)
-            ->assertSeeTextInOrder(['New Banana production record', 'Variety of Banana', 'Expansion', 'Gross income (PHP)', 'Expenses (PHP)', 'Net income (PHP)'])
+            ->assertSeeTextInOrder(['New Banana production record', 'Variety of Banana', 'Expansion'])
+            ->assertDontSee('Price per kilogram (PHP)')->assertDontSee('Gross income (PHP)')
+            ->assertDontSee('Expenses (PHP)')->assertDontSee('Net income (PHP)')
             ->assertSee('name="expansion_unit"', false);
         $this->get($path.'?crop=cacao&month=2026-11')->assertOk()->assertSee('Farmer Criollo')->assertDontSee('Expansion (ha)')
             ->assertSeeTextInOrder(['New Cacao production record', 'Variety of Cacao'])
@@ -415,7 +417,8 @@ class AgricultureTest extends TestCase
         $this->get($path.'?crop=cacao&month=2026-11&barangay=North&format=pdf')->assertOk()
             ->assertHeader('Content-Type', 'application/pdf')->assertDownload('cacao-production-report-2026-11.pdf')
             ->assertSeeInOrder(['CACAO PRODUCTION REPORT', 'Barangay: North', 'Month: November 2026', '(Variety of Cacao)', '(Frequency)'], false)
-            ->assertSeeInOrder(['(Farmer Criollo)', '(Criollo)', '(10.50)', '(840.00)', '(200.00)', '(640.00)'], false)
+            ->assertSeeInOrder(['(Farmer Criollo)', '(Criollo)'], false)
+            ->assertDontSee('Price')->assertDontSee('Gross Income')->assertDontSee('Expenses')->assertDontSee('Net Income')
             ->assertDontSee('Expansion')->assertDontSee('Farmer Saba')->assertDontSee('Farmer Okra');
         $this->get($path.'?crop=vegetable&month=2026-11')->assertOk()->assertSee('Farmer Okra')->assertDontSee('Expansion (ha)')
             ->assertSee('<th>Vegetable type</th>', false)->assertSee('<td>Fruit vegetable</td>', false)
@@ -423,14 +426,16 @@ class AgricultureTest extends TestCase
             ->assertSee('Download PDF');
         $this->get($path.'?crop=vegetable&month=2026-11&barangay=North&format=pdf')->assertOk()
             ->assertHeader('Content-Type', 'application/pdf')->assertDownload('vegetable-production-report-2026-11.pdf')
-            ->assertSeeInOrder(['VEGETABLE PRODUCTION REPORT', 'Barangay: North', 'Month: November 2026', '(Name of Farmer)', '(Commodity)', '(Frequency)', '(Total Production)', '(Price)', '(Gross Income)', '(Expenses)', '(Net Income)'], false)
-            ->assertSeeInOrder(['(Farmer Okra)', '(10.50)', '(630.00)', '(200.00)', '(430.00)'], false)
+            ->assertSeeInOrder(['VEGETABLE PRODUCTION REPORT', 'Barangay: North', 'Month: November 2026', '(Name of Farmer)', '(Commodity)', '(Frequency)', '(Total Production)'], false)
+            ->assertSeeInOrder(['(Farmer Okra)', '(Okra)'], false)
+            ->assertDontSee('Price')->assertDontSee('Gross Income')->assertDontSee('Expenses')->assertDontSee('Net Income')
             ->assertDontSee('Farmer Saba')->assertDontSee('Farmer Criollo');
         $this->get($path.'?crop=banana&month=2026-10')->assertOk()->assertDontSee('Farmer Saba');
         $this->get($path.'?crop=banana&month=2026-11&barangay=North&format=pdf')->assertOk()
             ->assertHeader('Content-Type', 'application/pdf')->assertDownload('banana-production-report-2026-11.pdf')
             ->assertSeeInOrder(['BANANA PRODUCTION REPORT', 'Barangay: North', 'Month: November 2026', '(Variety of Banana)', '(Expansion)', '(Frequency)'], false)
-            ->assertSeeInOrder(['(Farmer Saba)', '(Saba)', '(0.25)', '(Monthly)', '(1,050.00)', '(200.00)', '(850.00)'], false)
+            ->assertSeeInOrder(['(Farmer Saba)', '(Saba)', '(0.25)', '(Monthly)'], false)
+            ->assertDontSee('Price')->assertDontSee('Gross Income')->assertDontSee('Expenses')->assertDontSee('Net Income')
             ->assertDontSee('Farmer Okra');
         $this->get($path.'?crop=banana&month=2026-11&barangay=South')->assertOk()->assertDontSee('Farmer Saba');
         $this->get($path.'?report=monthly-accomplished&month=2026-11&barangay=North')->assertOk()
@@ -441,18 +446,21 @@ class AgricultureTest extends TestCase
             ->assertSee('Harvest verified')->assertDontSee('<td>1,050.00</td>', false);
         $this->get($path.'?report=monthly-accomplished&month=2026-11')->assertOk()
             ->assertSee('Download PDF')
-            ->assertSeeInOrder(['<th>Price per Kilo (PHP)</th>', '<th>Remarks</th>', '<td>10.50</td>', '<td>Harvest verified</td>'], false)
+            ->assertSeeInOrder(['<th>Total production (kg)</th>', '<th>Remarks</th>', '<td>Harvest verified</td>'], false)
+            ->assertDontSee('<th>Price per Kilo (PHP)</th>', false)
             ->assertDontSee('<th>Barangay</th>', false);
         $this->get($path.'?report=monthly-accomplished&month=2026-11&barangay=North&q=Okra&format=pdf')->assertOk()
             ->assertHeader('Content-Type', 'application/pdf')->assertDownload('hvc-monthly-accomplishment-report-2026-11.pdf')
-            ->assertSeeInOrder(['MUNICIPALITY OF SULOP', 'MONTHLY ACCOMPLISHMENT REPORT', 'Month: November 2026', 'Barangay: North', '(Name)', '(Commodity)', '(Total Production)', '(Price per Kilo)', '(Remarks)'], false)
-            ->assertSeeInOrder(['(Farmer Okra)', '(Okra)', '(60)', '(10.50)', '(Harvest verified)'], false)
+            ->assertSeeInOrder(['MUNICIPALITY OF SULOP', 'MONTHLY ACCOMPLISHMENT REPORT', 'Month: November 2026', 'Barangay: North', '(Name)', '(Commodity)', '(Total Production)', '(Remarks)'], false)
+            ->assertSeeInOrder(['(Farmer Okra)', '(Okra)', '(60)', '(Harvest verified)'], false)
+            ->assertDontSee('Price per Kilo')
             ->assertDontSee('Farmer Saba')->assertDontSee('Farmer Criollo');
         $this->get($path.'?report=financial&year=2026&quarter=4')->assertOk()
-            ->assertSee('High Value Crops Records')->assertSee('New record')->assertDontSee('Financial Records');
+            ->assertSee('Production by crop')->assertSee('Vegetable')->assertSee('Cacao')->assertSee('Banana')
+            ->assertDontSee('New record')->assertDontSee('Financial Records');
         $bananaDetails = json_decode(DB::table('agriculture_records')->where('details->crop', 'banana')->value('details'), true);
-        $this->assertSame(1050.0, (float) $bananaDetails['gross_income']);
-        $this->assertSame(850.0, (float) $bananaDetails['net_income']);
+        $this->assertArrayNotHasKey('gross_income', $bananaDetails);
+        $this->assertArrayNotHasKey('net_income', $bananaDetails);
         $this->get('/reports?sector=high-value-crops&year=2026&quarter=4')->assertOk()
             ->assertSeeInOrder(['id="report-sector-high-value-crops"', 'Vegetable production by month', 'Cacao production by month', 'Banana production by month'], false)
             ->assertViewHas('charts', fn (array $charts): bool => $charts['production-vegetable']['values'] === ['Oct' => null, 'Nov' => 60.0, 'Dec' => null]

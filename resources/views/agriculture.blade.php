@@ -13,6 +13,8 @@
     $livestockRegisters = $modules['livestock'][4];
     $crop = $crop ?? null;
     $monthlyAccomplished = $monthlyAccomplished ?? false;
+    $cropOverview = $cropOverview ?? false;
+    $cropSummaries = $cropSummaries ?? [];
     $cropLabels = $modules['high-value-crops'][4];
     $sectorBannerIcon = isset($sector) ? match ($sector) {
         'high-value-crops' => match ($crop ?? null) {
@@ -70,12 +72,12 @@
                 <a @class([
                     'subnav' => $key === 'vaccine',
                     'subnav-nested' => $key === 'vaccine',
-                    'active' => ($sector ?? null) === $key && !$tilapiaRegister && $livestockRegister === null && $crop === null && !$monthlyAccomplished,
+                    'active' => ($sector ?? null) === $key && $key !== 'corn' && !$tilapiaRegister && $livestockRegister === null && $crop === null && !$monthlyAccomplished,
                 ]) href="{{ route('sector', $key) }}"><span aria-hidden="true">{{ $icon }}</span>{{ $key === 'vaccine' ? 'Pet Vaccination' : $label }}</a>
                 @if ($key === 'fisheries')
                     <a @class(['subnav', 'active' => $tilapiaRegister]) href="{{ route('sector', ['sector' => 'fisheries', 'register' => 'tilapia']) }}">Tilapia Dispersal</a>
                 @elseif ($key === 'corn')
-                    <a class="subnav" href="{{ route('sector', $key) }}#monthly-planting-accomplishment">Monthly Planting Accomplishment</a>
+                    <a @class(['subnav', 'active' => ($sector ?? null) === 'corn']) href="{{ route('sector', $key) }}#monthly-planting-accomplishment">Monthly Planting Accomplishment</a>
                 @elseif ($key === 'livestock')
                     @foreach ($livestockRegisters as $registerKey => [$registerLabel])
                         <a @class(['subnav', 'active' => $livestockRegister === $registerKey]) href="{{ route('sector', ['sector' => $key, 'register' => $registerKey]) }}">{{ $registerKey === 'vaccination' ? 'Livestock Vaccination' : $registerLabel }}</a>
@@ -233,6 +235,26 @@
                 @endforeach
                 </div>
             @endif
+            @if ($cropOverview)
+                <section class="crop-overview" aria-labelledby="crop-overview-title">
+                    <div class="section-head">
+                        <div><h2 id="crop-overview-title">Production by crop</h2><p>Combined High Value Crops summary for {{ $year }}{{ $quarter ? ' · Quarter '.$quarter : '' }}</p></div>
+                    </div>
+                    <div class="cards">
+                        @foreach ($cropSummaries as $cropKey => $cropSummary)
+                            <article class="panel sector-card">
+                                <div class="sector-card-banner sector-card-banner-crop-{{ $cropKey }}" aria-hidden="true"></div>
+                                <h2><a href="{{ route('sector', ['sector' => 'high-value-crops', 'crop' => $cropKey] + $period) }}">{{ $cropSummary['label'] }}</a></h2>
+                                <dl>
+                                    <div><dt>Records</dt><dd>{{ number_format($cropSummary['records']) }}</dd></div>
+                                    <div><dt>Production (kg)</dt><dd>{{ number_format($cropSummary['production'], 3) }}</dd></div>
+                                </dl>
+                                <a class="button secondary" href="{{ route('sector', ['sector' => 'high-value-crops', 'crop' => $cropKey] + $period) }}">View {{ $cropSummary['label'] }}</a>
+                            </article>
+                        @endforeach
+                    </div>
+                </section>
+            @endif
             @if (!$report && !isset($sector) && isset($summary['rice']) && !$access && !$archive && !$directory)
                 @include('agriculture-rice-comparison')
             @endif
@@ -241,7 +263,7 @@
                 @include('agriculture-farmer-directory')
             @endif
 
-            @if (isset($sector))
+            @if (isset($sector) && !$cropOverview)
                 @php
                     $recordsAnchor = $sector === 'corn' ? 'monthly-planting-accomplishment' : 'sector-records';
                 @endphp
@@ -344,7 +366,7 @@
                                 + ['age' => ['Age']] + array_slice($recordColumns, $afterBirthDate, null, true);
                         }
                         if ($sector === 'high-value-crops') {
-                            unset($recordColumns['price'], $recordColumns['expenses'], $recordColumns['remarks']);
+                            unset($recordColumns['remarks']);
                             if ($crop !== 'vegetable') {
                                 unset($recordColumns['vegetable_type']);
                             }
@@ -362,7 +384,6 @@
                                 'hectares' => ['Area (ha)'],
                                 'commodity' => ['Commodity'],
                                 'quantity' => ['Total production (kg)'],
-                                'price' => ['Price per Kilo (PHP)'],
                                 'remarks' => ['Remarks'],
                             ];
                         }
@@ -398,7 +419,7 @@
                                 @if ($canManageRecords)<th rowspan="2" scope="col">Action</th>@endif
                             </tr>
                             <tr>
-                                <th scope="col">Yes</th><th scope="col">No</th>
+                                <th class="government-check" scope="col">Yes</th><th class="government-check" scope="col">No</th>
                                 <th scope="col">Purok</th><th scope="col">Barangay</th>
                             </tr>
                         @elseif ($livestockRegister === 'routine-services')
@@ -456,6 +477,11 @@
                             @endphp
                             <tr id="sector-record-{{ $entry->id }}" data-record-id="{{ $entry->id }}">@if ($showRecordDate)<td>{{ $poultryTotals !== null ? $records->firstItem() + $loop->index : $entry->record_date }}</td>@endif
                             @foreach ($recordColumns as $key => [$label])
+                                @if ($poultryTotals !== null && $key === 'government')
+                                    <td class="government-check">{{ ($values[$key] ?? null) === 'Yes' ? '✓' : '' }}</td>
+                                    <td class="government-check">{{ ($values[$key] ?? null) === 'No' ? '✓' : '' }}</td>
+                                    @continue
+                                @endif
                                 @if (isset($farmerProfileUrls[$entry->id], $values[$key]) && in_array($key, $farmerNameColumns, true))
                                     <td><a href="{{ $farmerProfileUrls[$entry->id] }}">{{ $values[$key] }}</a></td>
                                     @continue
@@ -463,7 +489,6 @@
                                 <td>{{ match (true) {
                                     $key === 'record_date' => $entry->record_date,
                                     $poultryTotals !== null && in_array($key, ['heads', 'eggs'], true) && isset($values[$key]) => number_format($values[$key]),
-                                    $monthlyAccomplished && $key === 'price' && isset($values[$key]) => number_format($values[$key], 2),
                                     $sector === 'high-value-crops' && $key === 'crop' => $cropLabels[$values[$key]] ?? '—',
                                     $sector === 'vaccine' && $key === 'vaccine' && isset($values[$key]) && strcasecmp(trim($values[$key]), 'rabies') === 0 => 'Anti-Rabies',
                                     $sector === 'fertilizer' && $key === 'bags_collected' => $values[$key] ?? (($values['status'] ?? null) === 'Collected' ? ($values['quantity'] ?? 0) : 0),

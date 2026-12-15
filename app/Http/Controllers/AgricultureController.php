@@ -334,14 +334,30 @@ class AgricultureController extends Controller
         } else {
             $summary = [$sector => ['Records' => (clone $query)->count()]];
         }
+        $cropOverview = $sector === 'high-value-crops' && $crop === null && ! $monthlyAccomplished;
+        $cropSummaries = [];
+        if ($cropOverview) {
+            $cropRows = (clone $query)->get(['details'])->map(fn (object $record): array => json_decode($record->details, true));
+            $cropSummaries = collect(config('agriculture.high-value-crops')[4])
+                ->mapWithKeys(function (string $label, string $cropKey) use ($cropRows): array {
+                    $cropRecords = $cropRows->filter(fn (array $details): bool => ($details['crop'] ?? null) === $cropKey);
+
+                    return [$cropKey => [
+                        'label' => $label,
+                        'records' => $cropRecords->count(),
+                        'production' => $cropRecords->sum(fn (array $details): float => (float) ($details['quantity'] ?? 0)),
+                    ]];
+                })->all();
+        }
         $records = $query->orderByDesc('record_date')->orderByDesc('id')->paginate(self::RECORDS_PER_PAGE)->withQueryString();
         $farmerProfileUrls = $sector !== 'farmers' && isset($visible['farmers'])
             ? $this->farmerProfileUrls($sector, $records->items()) : [];
         $canCreate = $this->canCreateRecord($request->user(), $sector)
-            && ($request->user()->sector !== 'head' || $sector === 'farmers');
+            && ($request->user()->sector !== 'head' || $sector === 'farmers')
+            && ! $cropOverview;
         $canManageRecords = $canCreate && $request->user()->sector !== 'head';
 
-        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'farmerProfileUrls', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals', 'vaccinationColumns'));
+        return view('agriculture', compact('visible', 'summary', 'sector', 'records', 'farmerProfileUrls', 'canWrite', 'canManageRecords', 'canCreate', 'year', 'quarter', 'search', 'plantingMonth', 'plantingTotals', 'tilapiaRegister', 'crop', 'barangay', 'monthlyAccomplished', 'livestockRegister', 'poultryTotals', 'vaccinationColumns', 'cropOverview', 'cropSummaries'));
     }
 
     public function store(Request $request, string $sector): JsonResponse|RedirectResponse
@@ -364,6 +380,12 @@ class AgricultureController extends Controller
         $data = $this->validateRecord($request->all(), $sector);
         if ($sector === 'livestock' && ($data['register'] ?? null) !== (json_decode($current->details, true)['register'] ?? null)) {
             throw ValidationException::withMessages(['register' => 'A livestock record must stay in its original register.']);
+        }
+        if ($sector === 'high-value-crops') {
+            $data += array_intersect_key(
+                json_decode($current->details, true),
+                array_flip(['price', 'expenses', 'gross_income', 'net_income']),
+            );
         }
         if ($sector === 'high-value-crops' && ! array_key_exists('remarks', $data)) {
             $data['remarks'] = json_decode($current->details, true)['remarks'] ?? null;
@@ -727,6 +749,14 @@ class AgricultureController extends Controller
         }
         $attributes = $sector === 'livestock' ? ['unloaded_at' => 'harvest time'] : [];
         $data = Validator::make($input, $rules, [], $attributes)->validate();
+        $nonTitleCaseFields = ['contact', 'lot_number', 'reference_number', 'register', 'signature'];
+        foreach ($data as $field => $value) {
+            $fieldRules = $rules[$field] ?? '';
+            $fieldRules = is_array($fieldRules) ? implode('|', array_filter($fieldRules, 'is_string')) : $fieldRules;
+            if (is_string($value) && str_contains($fieldRules, 'string') && ! in_array($field, $nonTitleCaseFields, true)) {
+                $data[$field] = Str::title(Str::squish($value));
+            }
+        }
         $barangayField = $sector === 'farmers' ? 'barangay' : 'area';
         if (isset($data[$barangayField])) {
             $data[$barangayField] = $this->canonicalBarangay($data[$barangayField]) ?? $data[$barangayField];
@@ -750,10 +780,6 @@ class AgricultureController extends Controller
         if (in_array($register, ['routine-services', 'vaccination'], true)) {
             $data['name'] = Str::squish($data['first_name'].' '.$data['last_name']);
             $data['farmer_name'] = $data['name'];
-        }
-        if ($sector === 'high-value-crops') {
-            $data['gross_income'] = round($data['quantity'] * $data['price'], 2);
-            $data['net_income'] = round($data['gross_income'] - $data['expenses'], 2);
         }
         if ($isTilapia && isset($data['area_sqm'])) {
             $data['hectares'] = $data['area_sqm'] / 10000;
@@ -1232,7 +1258,6 @@ class AgricultureController extends Controller
                 $details['hectares'] ?? '',
                 $details['commodity'] ?? '',
                 $details['quantity'] ?? '',
-                isset($details['price']) ? number_format($details['price'], 2) : '',
                 $details['remarks'] ?? '',
             ];
         })->all();
@@ -1246,9 +1271,9 @@ class AgricultureController extends Controller
                 'MONTHLY ACCOMPLISHMENT REPORT',
                 'Month: '.$month->format('F Y').'    Barangay: '.($barangay === '' ? 'All barangays' : $barangay),
             ],
-            ['Name', 'Area (ha)', 'Commodity', "Total Production\n(kg)", "Price per Kilo\n(PHP)", 'Remarks'],
+            ['Name', 'Area (ha)', 'Commodity', "Total Production\n(kg)", 'Remarks'],
             $rows,
-            [27, 9, 16, 12, 11, 25],
+            [27, 9, 16, 12, 25],
             centerHeadings: true,
         );
     }
@@ -1260,17 +1285,12 @@ class AgricultureController extends Controller
             'Name of Farmer', config('agriculture.high-value-crops')[5][$crop], 'Ha.',
             ...($banana ? ["Expansion\n(ha)"] : []),
             "Frequency\nof Harvest", "Total Production\nHarvested (kg)",
-            "Price\n(PHP/kg)", "Gross Income\n(PHP)", "Expenses\n(PHP)", "Net Income\n(PHP)",
         ];
         $fields = ['name', 'commodity', 'hectares', ...($banana ? ['expansion'] : []), 'frequency', 'quantity'];
         $rows = $records->map(function (object $record) use ($fields): array {
             $details = json_decode($record->details, true);
-            $row = array_map(fn (string $field) => $details[$field] ?? '', $fields);
-            foreach (['price', 'gross_income', 'expenses', 'net_income'] as $field) {
-                $row[] = isset($details[$field]) ? number_format($details[$field], 2) : '';
-            }
 
-            return $row;
+            return array_map(fn (string $field) => $details[$field] ?? '', $fields);
         })->all();
 
         return $this->downloadPdfTable(
@@ -1278,7 +1298,7 @@ class AgricultureController extends Controller
             [strtoupper($crop).' PRODUCTION REPORT', 'Barangay: '.($barangay === '' ? 'All barangays' : $barangay).'    Month: '.$month->format('F Y')],
             $columns,
             $rows,
-            $banana ? [24, 17, 6, 9, 10, 14, 9, 11, 10, 11] : [25, 17, 7, 11, 13, 9, 11, 10, 11],
+            $banana ? [24, 17, 6, 9, 10, 14] : [25, 17, 7, 11, 13],
             centerHeadings: true,
         );
     }

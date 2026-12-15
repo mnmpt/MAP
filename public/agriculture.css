@@ -21,7 +21,6 @@ dialog{width:min(94vw,34rem);max-height:90vh;border:1px solid var(--line);border
 .corn-report td { font-variant-numeric: tabular-nums; }
 
 .sidebar nav .subnav { margin-inline-start: 1.25rem; font-size: .87rem; }
-.crop-income { padding: .57rem .7rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface-raised); color: var(--green); font-variant-numeric: tabular-nums; }
 .offline-workspace { max-width: 68rem; }
 .offline-actions {
     display: grid;
@@ -95,6 +94,13 @@ dialog{width:min(94vw,34rem);max-height:90vh;border:1px solid var(--line);border
 }
 .shell > main, .content > *, .section-head > *, .filters > * { min-width: 0; }
 .table-wrap { max-width: 100%; overscroll-behavior-x: contain; }
+.table-wrap table { width: max-content; min-width: 100%; }
+.table-wrap :is(th, td) { min-width: 7rem; overflow-wrap: normal; }
+.government-check { text-align: center; }
+.phone-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .5rem; }
+.phone-field > span { padding: .57rem .7rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface-raised); color: var(--ink); font-weight: 650; }
+.field-invalid { border-color: #c43d32 !important; box-shadow: 0 0 0 2px #c43d3233; }
+.field-error-message { color: #c43d32; font-size: .82rem; font-weight: 650; }
 .table-wrap:focus-visible { outline-offset: -2px; }
 dialog { max-height: calc(100dvh - 1.5rem); overflow-y: auto; }
 
@@ -147,9 +153,9 @@ dialog { max-height: calc(100dvh - 1.5rem); overflow-y: auto; }
 .banner-sector-vaccine, .sector-card-banner-vaccine { --sector-banner-background: linear-gradient(90deg, #102419ed 0%, #102419ae 48%, #10241925 100%), url("pet-vaccination.jpg") center 44% / cover; }
 .banner-sector-fertilizer, .sector-card-banner-fertilizer { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("fertilizer-production.jpg") center 55% / cover; }
 .banner-sector-farmers, .sector-card-banner-farmers { --sector-banner-background: linear-gradient(125deg, #285047, #39786b); }
-.banner-crop-vegetable { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("vegetable-production.jpg") center 50% / cover; }
-.banner-crop-cacao { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("cacao-production.jpg") center 50% / cover; }
-.banner-crop-banana { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("banana-production.jpg") center 50% / cover; }
+.banner-crop-vegetable, .sector-card-banner-crop-vegetable { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("vegetable-production.jpg") center 50% / cover; }
+.banner-crop-cacao, .sector-card-banner-crop-cacao { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("cacao-production.jpg") center 50% / cover; }
+.banner-crop-banana, .sector-card-banner-crop-banana { --sector-banner-background: linear-gradient(90deg, #102419e8 0%, #102419a0 48%, #10241920 100%), url("banana-production.jpg") center 50% / cover; }
 .banner-register-poultry-farms { --sector-banner-background: linear-gradient(90deg, #102419ed 0%, #102419ae 48%, #10241925 100%), url("poultry-hens.jpg") center 46% / cover; }
 .banner-register-vaccination { --sector-banner-background: linear-gradient(90deg, #102419ed 0%, #102419ae 48%, #10241925 100%), url("livestock-vaccination.jpg") center 48% / cover; }
 
@@ -277,31 +283,6 @@ dialog { max-height: calc(100dvh - 1.5rem); overflow-y: auto; }
 .banner-overview > div { max-width: 31rem; }
 .banner-overview .light { margin-top: .25rem; }
 
-.banner::before,
-.banner::after {
-    position: absolute;
-    z-index: -1;
-    content: "";
-    pointer-events: none;
-}
-
-.banner::before {
-    width: 21rem;
-    height: 21rem;
-    inset: auto -8rem -14rem auto;
-    border: 1px solid #f8d57580;
-    border-radius: 50%;
-    box-shadow: 0 0 0 20px #f8d57523, 0 0 0 45px #f8d57513;
-}
-
-.banner::after {
-    inset: 0 0 0 auto;
-    width: 6px;
-    background: linear-gradient(var(--green) 0 50%, var(--yellow) 50%);
-}
-
-.banner-overview::before { display: none; }
-
 .banner .kicker {
     color: var(--yellow);
     display: flex;
@@ -423,7 +404,7 @@ dialog { max-height: calc(100dvh - 1.5rem); overflow-y: auto; }
     text-decoration: none;
 }
 .statistics .report-charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
-.statistics .report-chart { padding: 1.2rem; }
+.statistics .report-chart { align-self: start; padding: 1.2rem; }
 .statistics .report-chart h2 { font-size: 1rem; }
 .statistics .report-chart:nth-child(even) { background: #17291f; }
 .statistics .sector-card { padding-top: .75rem; }
