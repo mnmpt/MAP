@@ -740,6 +740,9 @@ class AgricultureController extends Controller
         if ($submission) {
             $rules['submission_id'] = 'required|uuid';
         }
+        if ($sector === 'livestock' && $register === null && is_numeric($input['loaded'] ?? null)) {
+            $input['deaths'] = max(0, (int) $input['loaded'] - (int) ($input['harvested'] ?? 0));
+        }
         $areaFactors = ['ha' => 1, 'sqm' => 0.0001, 'acre' => 0.40468564224];
         $areaFields = array_keys(array_filter($fields, fn (array $definition): bool => ($definition[2] ?? null) === 'land-area'));
         $unitRules = [];
@@ -964,6 +967,26 @@ class AgricultureController extends Controller
                     'title' => 'Fingerlings loaded',
                     'unit' => 'fingerlings',
                     'values' => $loaded > 0 ? ['Loaded' => $loaded] : [],
+                ];
+                $fisheriesByMonth = $rows->groupBy(fn (object $row): int => (int) substr($row->record_date, 5, 2));
+                $soldValues = [];
+                foreach ($reportMonths as $month) {
+                    $monthRows = $fisheriesByMonth->get($month, collect());
+                    $soldValues[Carbon::create($year, $month, 1)->format('M')] = $monthRows->isEmpty()
+                        ? null
+                        : (int) $monthRows->sum(function (object $row): int {
+                            $record = json_decode($row->details, true);
+
+                            return ($record['transaction'] ?? null) === 'Sold' ? (int) ($record['quantity'] ?? 0) : 0;
+                        });
+                }
+                $charts['fingerlings-sold'] = [
+                    'sector' => $sector,
+                    'title' => 'Fingerlings sold by month',
+                    'unit' => 'fingerlings',
+                    'monthly' => true,
+                    'description' => 'Counts records marked Sold in each reporting month.',
+                    'values' => $soldValues,
                 ];
             }
             if ($sector === 'livestock') {

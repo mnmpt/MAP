@@ -132,9 +132,14 @@
             type="{{ match(true) { $key === 'unloaded_at' => 'datetime-local', in_array($key, ['birth_date', 'animal_birth_date'], true) => 'date', $isNumber => 'number', default => 'text' } }}"
             @if ($sector === 'fertilizer' && $key === 'quantity') min="5" max="5" readonly
             @elseif ($isNumber) min="{{ $minimum }}" @endif
+            @if ($sector === 'livestock' && $livestockRegister === null && in_array($key, ['loaded', 'harvested'], true)) data-mortality-source="{{ $key }}" @endif
+            @if ($sector === 'livestock' && $livestockRegister === null && $key === 'deaths') data-mortality-result readonly @endif
             @if ($isDecimal) step="any" @endif
             @if (!$isLandArea && preg_match('/\|max:(\d+)/', $rule, $limit)) {{ str_contains($rule, '|string') ? 'maxlength' : 'max' }}="{{ $limit[1] }}" @endif
             @if (str_starts_with($rule, 'required')) required @endif>
+    @endif
+    @if ($sector === 'livestock' && $livestockRegister === null && $key === 'deaths')
+        <small>Calculated as animals loaded minus animals harvested.</small>
     @endif
     </label>
     @if ($isLandArea)
