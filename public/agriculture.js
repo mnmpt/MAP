@@ -791,6 +791,27 @@ document.querySelector('[data-retry]')?.addEventListener('click', sync);
 
 document.querySelectorAll('[data-record]').forEach(form => {
     const dialog = form.closest('dialog');
+    const loadedAnimals = form.querySelector('[data-mortality-source="loaded"]');
+    const harvestedAnimals = form.querySelector('[data-mortality-source="harvested"]');
+    const mortalityCount = form.querySelector('[data-mortality-result]');
+    if (loadedAnimals && harvestedAnimals && mortalityCount) {
+        const updateMortalityCount = () => {
+            if (loadedAnimals.value === '') {
+                mortalityCount.value = '';
+                return;
+            }
+
+            const loadedCount = Number(loadedAnimals.value);
+            const harvestedCount = Number(harvestedAnimals.value || 0);
+            mortalityCount.value = Number.isFinite(loadedCount) && Number.isFinite(harvestedCount)
+                ? Math.max(loadedCount - harvestedCount, 0)
+                : '';
+        };
+
+        loadedAnimals.addEventListener('input', updateMortalityCount);
+        harvestedAnimals.addEventListener('input', updateMortalityCount);
+        updateMortalityCount();
+    }
     if (dialog) {
         let startedOutside = false;
         let closingFromBackdrop = false;
